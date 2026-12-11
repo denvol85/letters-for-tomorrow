@@ -7,7 +7,8 @@ import android.webkit.JavascriptInterface;
 import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
  private boolean unlocked=false, authenticating=false;
- private final int AUTH=501;
+ private final int AUTH=501, EXPORT=502;
+ private String pendingBackup;
  private boolean protectedDiary(){return getPreferences(MODE_PRIVATE).getBoolean("locked",false);}
  private void lockIfNeeded(){
   if(!protectedDiary()||unlocked||authenticating)return;
@@ -20,6 +21,16 @@ public class MainActivity extends BridgeActivity {
  @Override public void onStop(){super.onStop();if(!authenticating&&protectedDiary()){unlocked=false;getBridge().getWebView().setVisibility(android.view.View.INVISIBLE);}}
  @Override public void onActivityResult(int request,int result,android.content.Intent data){
   super.onActivityResult(request,result,data);
+  if(request==EXPORT){
+   String payload=pendingBackup;pendingBackup=null;
+   if(result==RESULT_OK&&data!=null&&data.getData()!=null&&payload!=null){
+    try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){
+     if(out==null)throw new java.io.IOException("No output stream");
+     out.write(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+     android.widget.Toast.makeText(this,"Backup saved / Backup salvato",android.widget.Toast.LENGTH_LONG).show();
+    }catch(Exception e){android.widget.Toast.makeText(this,"Backup failed / Backup non riuscito",android.widget.Toast.LENGTH_LONG).show();}
+   }
+  }
   if(request==AUTH){authenticating=false;unlocked=result==RESULT_OK;if(unlocked)getBridge().getWebView().setVisibility(android.view.View.VISIBLE);else finish();}
  }
  public class DiaryLock {
@@ -38,6 +49,17 @@ public class MainActivity extends BridgeActivity {
   if(protectedDiary())getBridge().getWebView().setVisibility(android.view.View.INVISIBLE);
  }
  public class DiaryPrint {
+  @JavascriptInterface public void exportBackup(String payload){
+   runOnUiThread(()->{
+    if(pendingBackup!=null)return;
+    pendingBackup=payload;
+    android.content.Intent i=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);
+    i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+    i.setType("application/json");
+    i.putExtra(android.content.Intent.EXTRA_TITLE,"letters-backup.json");
+    try{startActivityForResult(i,EXPORT);}catch(Exception e){pendingBackup=null;android.widget.Toast.makeText(MainActivity.this,"Backup unavailable",android.widget.Toast.LENGTH_LONG).show();}
+   });
+  }
   @JavascriptInterface public void printDiary() {
    runOnUiThread(() -> {
     PrintManager manager = (PrintManager)getSystemService(Context.PRINT_SERVICE);
