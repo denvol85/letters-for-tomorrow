@@ -21,6 +21,11 @@ jobs:
       - run: npx cap add android
       - run: npx cap sync android
       - run: cp native/MainActivity.java android/app/src/main/java/com/lettersfortomorrow/app/MainActivity.java
+      - name: Install launcher artwork
+        run: |
+          mkdir -p android/app/src/main/res/drawable
+          cp native/icon.xml android/app/src/main/res/drawable/letters_icon.xml
+          sed -i 's|@mipmap/ic_launcher_round|@drawable/letters_icon|g; s|@mipmap/ic_launcher|@drawable/letters_icon|g' android/app/src/main/AndroidManifest.xml
       - name: Configure release signing when available
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
