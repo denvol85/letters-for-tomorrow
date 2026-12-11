@@ -16,9 +16,9 @@ public class MainActivity extends BridgeActivity {
   android.content.Intent intent=km.createConfirmDeviceCredentialIntent("Letters for Tomorrow","Unlock your diaries");
   if(intent!=null){authenticating=true;startActivityForResult(intent,AUTH);}
  }
- @Override protected void onResume(){super.onResume();lockIfNeeded();}
- @Override protected void onStop(){super.onStop();if(!authenticating&&protectedDiary()){unlocked=false;getBridge().getWebView().setVisibility(android.view.View.INVISIBLE);}}
- @Override protected void onActivityResult(int request,int result,android.content.Intent data){
+ @Override public void onResume(){super.onResume();lockIfNeeded();}
+ @Override public void onStop(){super.onStop();if(!authenticating&&protectedDiary()){unlocked=false;getBridge().getWebView().setVisibility(android.view.View.INVISIBLE);}}
+ @Override public void onActivityResult(int request,int result,android.content.Intent data){
   super.onActivityResult(request,result,data);
   if(request==AUTH){authenticating=false;unlocked=result==RESULT_OK;if(unlocked)getBridge().getWebView().setVisibility(android.view.View.VISIBLE);else finish();}
  }
