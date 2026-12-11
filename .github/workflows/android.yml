@@ -20,6 +20,7 @@ jobs:
       - run: npm install
       - run: npx cap add android
       - run: npx cap sync android
+      - run: cp native/MainActivity.java android/app/src/main/java/com/lettersfortomorrow/app/MainActivity.java
       - run: chmod +x gradlew && ./gradlew assembleDebug bundleRelease
         working-directory: android
       - uses: actions/upload-artifact@v4
