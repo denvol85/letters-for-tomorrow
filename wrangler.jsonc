@@ -1,0 +1,8 @@
+{
+  "name": "letters-for-tomorrow",
+  "compatibility_date": "2026-12-12",
+  "assets": {
+    "directory": "./www"
+  },
+  "workers_dev": true
+}
