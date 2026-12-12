@@ -67,8 +67,21 @@ public class MainActivity extends BridgeActivity {
    unlocked=true;return getPreferences(MODE_PRIVATE).edit().putBoolean("locked",enabled).commit();
   }
  }
+ private void applySystemBarContrast(){
+  android.view.Window w=getWindow();
+  int cream=android.graphics.Color.parseColor("#F2EFE6");
+  w.setStatusBarColor(cream);w.setNavigationBarColor(cream);
+  if(android.os.Build.VERSION.SDK_INT>=30){
+   android.view.WindowInsetsController controller=w.getInsetsController();
+   if(controller!=null){int flags=android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;controller.setSystemBarsAppearance(flags,flags);}
+  }else if(android.os.Build.VERSION.SDK_INT>=26){
+   android.view.View decor=w.getDecorView();decor.setSystemUiVisibility(decor.getSystemUiVisibility()|android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+  }
+ }
+ @Override public void onWindowFocusChanged(boolean hasFocus){super.onWindowFocusChanged(hasFocus);if(hasFocus)applySystemBarContrast();}
  @Override public void onCreate(Bundle state) {
   super.onCreate(state);
+  applySystemBarContrast();
   getBridge().getWebView().addJavascriptInterface(new DiaryPrint(), "AndroidPrint");
   getBridge().getWebView().addJavascriptInterface(new DiaryLock(), "AndroidLock");
   getBridge().getWebView().addJavascriptInterface(new DiaryDrive(), "AndroidDrive");
