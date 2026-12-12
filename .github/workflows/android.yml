@@ -37,7 +37,18 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            printf "%s" "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            if ! keytool -list -keystore "$RUNNER_TEMP/release.jks" -storetype JKS -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" >/dev/null; then
+              echo "::error::Keystore password, file or alias verification failed"
+              exit 1
+            fi
+            echo "Keystore and alias verified"
+            if ! keytool -certreq -keystore "$RUNNER_TEMP/release.jks" -storetype JKS -storepass:env STORE_PASSWORD -keypass:env KEY_PASSWORD -alias "$KEY_ALIAS" -file "$RUNNER_TEMP/signing-check.csr"; then
+              echo "::error::Private key password verification failed"
+              exit 1
+            fi
+            rm -f "$RUNNER_TEMP/signing-check.csr"
+            echo "Private key verified"
             echo "RELEASE_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
             echo "RELEASE_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
             echo "RELEASE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
@@ -46,6 +57,7 @@ jobs:
           android {
               signingConfigs {
                   commercial {
+                      storeType "JKS"
                       storeFile file(System.getenv("RELEASE_KEYSTORE"))
                       storePassword System.getenv("RELEASE_STORE_PASSWORD")
                       keyAlias System.getenv("RELEASE_KEY_ALIAS")
