@@ -8,7 +8,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
  private boolean unlocked=false, authenticating=false;
  private final int AUTH=501, EXPORT=502;
- private String pendingBackup;
+ private String pendingBackup; private byte[] pendingPdf;
  private String driveToken; private boolean driveBusy=false;
  private void driveEvent(String type,String value){runOnUiThread(()->getBridge().getWebView().evaluateJavascript("window.driveEvent&&window.driveEvent("+org.json.JSONObject.quote(type)+","+org.json.JSONObject.quote(value)+")",null));}
  private void authorized(com.google.android.gms.auth.api.identity.AuthorizationResult r){driveToken=r.getAccessToken();driveEvent("connected","");}
@@ -29,6 +29,7 @@ public class MainActivity extends BridgeActivity {
  @JavascriptInterface public void connect(){runOnUiThread(()->authorizeDrive());}
  @JavascriptInterface public void disconnect(){driveToken=null;driveEvent("disconnected","");}
  @JavascriptInterface public void upload(String payload){runOnUiThread(()->{if(driveBusy||driveToken==null){driveEvent("error","Drive not ready");return;}driveBusy=true;new Thread(()->{try{String boundary="lft_"+java.util.UUID.randomUUID();String name="Letters for Tomorrow backup "+System.currentTimeMillis()+".json";String meta=new org.json.JSONObject().put("name",name).put("appProperties",new org.json.JSONObject().put("lftBackup","1")).toString();String body="--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+meta+"\r\n--"+boundary+"\r\nContent-Type: application/json\r\n\r\n"+payload+"\r\n--"+boundary+"--\r\n";driveRequest("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart","POST",body,"multipart/related; boundary="+boundary);driveEvent("saved","");}catch(Exception e){driveEvent("error",e.getMessage());}finally{runOnUiThread(()->driveBusy=false);}}).start();});}
+ @JavascriptInterface public void uploadPdf(String encoded,String name){runOnUiThread(()->{if(driveBusy||driveToken==null){android.widget.Toast.makeText(MainActivity.this,"Drive not ready / Drive non disponibile",1).show();return;}driveBusy=true;String token=driveToken;new Thread(()->{java.net.HttpURLConnection c=null;try{String boundary="lft_"+java.util.UUID.randomUUID();String meta=new org.json.JSONObject().put("name",name).put("mimeType","application/pdf").toString();c=(java.net.HttpURLConnection)new java.net.URL("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart").openConnection();c.setConnectTimeout(20000);c.setReadTimeout(60000);c.setRequestMethod("POST");c.setRequestProperty("Authorization","Bearer "+token);c.setRequestProperty("Content-Type","multipart/related; boundary="+boundary);c.setDoOutput(true);try(java.io.OutputStream out=c.getOutputStream()){out.write(("--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+meta+"\r\n--"+boundary+"\r\nContent-Type: application/pdf\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));out.write(android.util.Base64.decode(encoded,2));out.write(("\r\n--"+boundary+"--\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));}int status=c.getResponseCode();if(status<200||status>=300)throw new java.io.IOException("HTTP "+status);runOnUiThread(()->android.widget.Toast.makeText(MainActivity.this,"PDF salvato su Drive / PDF saved to Drive",1).show());}catch(Exception e){runOnUiThread(()->android.widget.Toast.makeText(MainActivity.this,"PDF Drive: "+e.getMessage(),1).show());}finally{if(c!=null)c.disconnect();runOnUiThread(()->driveBusy=false);}}).start();});}
  @JavascriptInterface public void restoreLatest(){runOnUiThread(()->{if(driveBusy||driveToken==null){driveEvent("error","Drive not ready");return;}driveBusy=true;new Thread(()->{try{String q=java.net.URLEncoder.encode("trashed = false and appProperties has { key='lftBackup' and value='1' }","UTF-8");org.json.JSONArray a=new org.json.JSONObject(driveRequest("https://www.googleapis.com/drive/v3/files?q="+q+"&orderBy=createdTime%20desc&pageSize=1&fields=files(id)","GET",null,null)).getJSONArray("files");if(a.length()==0)throw new java.io.IOException("No backup found");driveEvent("restore",driveRequest("https://www.googleapis.com/drive/v3/files/"+a.getJSONObject(0).getString("id")+"?alt=media","GET",null,null));}catch(Exception e){driveEvent("error",e.getMessage());}finally{runOnUiThread(()->driveBusy=false);}}).start();});}
  }
  private boolean protectedDiary(){return getPreferences(MODE_PRIVATE).getBoolean("locked",false);}
@@ -44,6 +45,7 @@ public class MainActivity extends BridgeActivity {
  @Override public void onActivityResult(int request,int result,android.content.Intent data){
   super.onActivityResult(request,result,data);
   if(request==503){try{if(result==RESULT_OK)authorized(com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data));else driveEvent("error","Authorization cancelled");}catch(Exception e){driveEvent("error","Authorization failed");}}
+  if(request==504){byte[] pdf=pendingPdf;pendingPdf=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&pdf!=null){try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){if(out==null)throw new java.io.IOException();out.write(pdf);android.widget.Toast.makeText(this,"PDF salvato / PDF saved",1).show();}catch(Exception e){android.widget.Toast.makeText(this,"PDF non salvato / PDF failed",1).show();}}}
   if(request==EXPORT){
    String payload=pendingBackup;pendingBackup=null;
    if(result==RESULT_OK&&data!=null&&data.getData()!=null&&payload!=null){
@@ -73,6 +75,8 @@ public class MainActivity extends BridgeActivity {
   if(protectedDiary())getBridge().getWebView().setVisibility(android.view.View.INVISIBLE);
  }
  public class DiaryPrint {
+ @JavascriptInterface public void exportPdf(String encoded,String name){runOnUiThread(()->{try{if(pendingPdf!=null)return;pendingPdf=android.util.Base64.decode(encoded,2);android.content.Intent i=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);i.addCategory(android.content.Intent.CATEGORY_OPENABLE);i.setType("application/pdf");i.putExtra(android.content.Intent.EXTRA_TITLE,name);startActivityForResult(i,504);}catch(Exception e){pendingPdf=null;android.widget.Toast.makeText(MainActivity.this,"PDF unavailable",1).show();}});}
+
   @JavascriptInterface public void exportBackup(String payload){
    runOnUiThread(()->{
     if(pendingBackup!=null)return;
