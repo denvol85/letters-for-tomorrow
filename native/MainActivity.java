@@ -9,11 +9,22 @@ public class MainActivity extends BridgeActivity {
  private boolean unlocked=false, authenticating=false;
  private final int AUTH=501, EXPORT=502;
  private String pendingBackup; private byte[] pendingPdf;
- private String driveToken; private boolean driveBusy=false;
+ private volatile String driveToken; private boolean driveBusy=false;
  private void driveEvent(String type,String value){runOnUiThread(()->getBridge().getWebView().evaluateJavascript("window.driveEvent&&window.driveEvent("+org.json.JSONObject.quote(type)+","+org.json.JSONObject.quote(value)+")",null));}
  private void authorized(com.google.android.gms.auth.api.identity.AuthorizationResult r){driveToken=r.getAccessToken();driveEvent("connected","");}
  private void authorizeDrive(){com.google.android.gms.auth.api.identity.AuthorizationRequest req=com.google.android.gms.auth.api.identity.AuthorizationRequest.builder().setRequestedScopes(java.util.Collections.singletonList(new com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.file"))).build();com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).authorize(req).addOnSuccessListener(r->{if(r.hasResolution()){try{startIntentSenderForResult(r.getPendingIntent().getIntentSender(),503,null,0,0,0);}catch(Exception e){driveEvent("error","Authorization failed");}}else authorized(r);}).addOnFailureListener(e->driveEvent("error","Google authorization failed"));}
- private String driveRequest(String url,String method,String body,String mime)throws Exception{java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();try{c.setConnectTimeout(20000);c.setReadTimeout(60000);c.setRequestMethod(method);c.setRequestProperty("Authorization","Bearer "+driveToken);if(body!=null){c.setDoOutput(true);c.setRequestProperty("Content-Type",mime);try(java.io.OutputStream o=c.getOutputStream()){o.write(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));}}int status=c.getResponseCode();if(status<200||status>=300)throw new java.io.IOException("Drive HTTP "+status);try(java.io.InputStream in=c.getInputStream();java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);return out.toString("UTF-8");}}finally{c.disconnect();}}
+ private String freshDriveToken(boolean invalidate) throws Exception {
+ String old=driveToken;
+ if(invalidate && old!=null) com.google.android.gms.auth.GoogleAuthUtil.clearToken(this,old);
+ com.google.android.gms.auth.api.identity.AuthorizationRequest req=com.google.android.gms.auth.api.identity.AuthorizationRequest.builder().setRequestedScopes(java.util.Collections.singletonList(new com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.file"))).build();
+ com.google.android.gms.auth.api.identity.AuthorizationResult result=com.google.android.gms.tasks.Tasks.await(com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).authorize(req),30,java.util.concurrent.TimeUnit.SECONDS);
+ if(result.hasResolution()||result.getAccessToken()==null)throw new java.io.IOException("Reconnect Google Drive / Ricollega Google Drive");
+ return driveToken=result.getAccessToken();
+ }
+ private String driveRequest(String url,String method,String body,String mime)throws Exception{
+ try{return driveRequestOnce(url,method,body,mime);}catch(java.io.IOException e){if(!"Drive HTTP 401".equals(e.getMessage()))throw e;freshDriveToken(true);return driveRequestOnce(url,method,body,mime);}
+ }
+ private String driveRequestOnce(String url,String method,String body,String mime)throws Exception{java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();try{c.setConnectTimeout(20000);c.setReadTimeout(60000);c.setRequestMethod(method);c.setRequestProperty("Authorization","Bearer "+driveToken);if(body!=null){c.setDoOutput(true);c.setRequestProperty("Content-Type",mime);try(java.io.OutputStream o=c.getOutputStream()){o.write(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));}}int status=c.getResponseCode();if(status<200||status>=300)throw new java.io.IOException("Drive HTTP "+status);try(java.io.InputStream in=c.getInputStream();java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);return out.toString("UTF-8");}}finally{c.disconnect();}}
  private javax.crypto.SecretKey backupKey() throws Exception {
  java.security.KeyStore ks=java.security.KeyStore.getInstance("AndroidKeyStore");ks.load(null);
  String alias="lft-drive-password-v1";
@@ -82,6 +93,15 @@ public class MainActivity extends BridgeActivity {
  @Override public void onCreate(Bundle state) {
   super.onCreate(state);
   applySystemBarContrast();
+  android.view.View root=getBridge().getWebView();
+  if(android.os.Build.VERSION.SDK_INT>=30){
+   root.setOnApplyWindowInsetsListener((v,insets)->{
+    android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
+    v.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+    return insets;
+   });
+   root.requestApplyInsets();
+  }
   getBridge().getWebView().addJavascriptInterface(new DiaryPrint(), "AndroidPrint");
   getBridge().getWebView().addJavascriptInterface(new DiaryLock(), "AndroidLock");
   getBridge().getWebView().addJavascriptInterface(new DiaryDrive(), "AndroidDrive");
