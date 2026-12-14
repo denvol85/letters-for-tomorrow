@@ -127,12 +127,16 @@ public class MainActivity extends BridgeActivity {
   applySystemBarContrast();
   android.view.View root=getBridge().getWebView();
   if(android.os.Build.VERSION.SDK_INT>=30){
-   root.setOnApplyWindowInsetsListener((v,insets)->{
+   getWindow().setDecorFitsSystemWindows(false);
+   android.view.View content=findViewById(android.R.id.content);
+   content.setBackgroundColor(android.graphics.Color.parseColor("#F2EFE6"));
+   content.setOnApplyWindowInsetsListener((v,insets)->{
     android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
-    v.setPadding(bars.left,bars.top,bars.right,bars.bottom);
-    return insets;
+    android.graphics.Insets ime=insets.getInsets(android.view.WindowInsets.Type.ime());
+    v.setPadding(bars.left,bars.top,bars.right,Math.max(bars.bottom,ime.bottom));
+    return android.view.WindowInsets.CONSUMED;
    });
-   root.requestApplyInsets();
+   content.requestApplyInsets();
   }
   getBridge().getWebView().addJavascriptInterface(new NativeInk(), "AndroidInk");
   getBridge().getWebView().addJavascriptInterface(new DiaryPrint(), "AndroidPrint");
