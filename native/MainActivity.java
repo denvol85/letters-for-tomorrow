@@ -128,7 +128,58 @@ public class MainActivity extends BridgeActivity {
   getBridge().getWebView().addJavascriptInterface(new DiaryDrive(), "AndroidDrive");
   if(protectedDiary())getBridge().getWebView().setVisibility(android.view.View.INVISIBLE);
  }
+ private android.view.View inkOverlay;
+ private final android.graphics.Path liveInk=new android.graphics.Path();
+ private final android.graphics.Paint livePaint=new android.graphics.Paint(3);
+ private final android.graphics.RectF inkBounds=new android.graphics.RectF();
+ private boolean inkEnabled=false,inkPenOnly=false,inkActive=false,inkPending=false;
+ private int inkPointer=-1,inkGeneration=0;
+ private float inkWidth=3;
+ private org.json.JSONArray inkPoints=new org.json.JSONArray();
+ private void ensureInkOverlay(){
+ if(inkOverlay!=null)return;
+ android.view.ViewGroup decor=(android.view.ViewGroup)getWindow().getDecorView();
+ inkOverlay=new android.view.View(this){
+ @Override protected void onDraw(android.graphics.Canvas canvas){super.onDraw(canvas);if(!inkActive&&!inkPending)return;canvas.save();canvas.clipRect(inkBounds);canvas.translate(inkBounds.left,inkBounds.top);canvas.scale(inkBounds.width()/1000f,inkBounds.height()/700f);canvas.drawPath(liveInk,livePaint);canvas.restore();}
+ };
+ inkOverlay.setClickable(false);inkOverlay.setFocusable(false);inkOverlay.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+ decor.addView(inkOverlay,new android.view.ViewGroup.LayoutParams(-1,-1));
+ }
+ private void inkPoint(float x,float y,boolean first){
+ float a=(x-inkBounds.left)*1000f/inkBounds.width(),b=(y-inkBounds.top)*700f/inkBounds.height();
+ if(first){liveInk.moveTo(a,b);liveInk.lineTo(a+.01f,b);}else liveInk.lineTo(a,b);
+ try{inkPoints.put(new org.json.JSONArray().put((double)a).put((double)b));}catch(Exception ignored){}
+ }
+ @Override public boolean dispatchTouchEvent(android.view.MotionEvent e){
+ int action=e.getActionMasked(),idx=e.getActionIndex();
+ if(inkActive){
+ int k=e.findPointerIndex(inkPointer);
+ if(action==android.view.MotionEvent.ACTION_MOVE&&k>=0){for(int h=0;h<e.getHistorySize();h++)inkPoint(e.getHistoricalX(k,h),e.getHistoricalY(k,h),false);inkPoint(e.getX(k),e.getY(k),false);inkOverlay.invalidate();}
+ if(action==android.view.MotionEvent.ACTION_CANCEL||((action==1||action==6)&&e.getPointerId(idx)==inkPointer)){
+ if(action!=3&&k>=0)inkPoint(e.getX(k),e.getY(k),false);
+ inkActive=false;inkPending=true;inkPointer=-1;inkOverlay.invalidate();
+ getBridge().getWebView().evaluateJavascript("window.commitNativeStroke&&window.commitNativeStroke("+inkGeneration+","+inkPoints.toString()+")",null);
+ }
+ return true;
+ }
+ if(inkEnabled&&!inkPending&&action==0&&inkBounds.contains(e.getX(),e.getY())&&(!inkPenOnly||e.getToolType(0)==android.view.MotionEvent.TOOL_TYPE_STYLUS)){
+ ensureInkOverlay();inkActive=true;inkPointer=e.getPointerId(0);liveInk.reset();inkPoints=new org.json.JSONArray();inkPoint(e.getX(),e.getY(),true);inkOverlay.invalidate();return true;
+ }
+ return super.dispatchTouchEvent(e);
+ }
  public class NativeInk {
+ @JavascriptInterface public void configure(boolean enabled,double x,double y,double w,double h,double viewport,String color,float width,boolean penOnly,int generation){runOnUiThread(()->{
+ if(inkActive||inkPending)return;
+ inkEnabled=enabled;inkGeneration=generation;inkPenOnly=penOnly;
+ if(!enabled||viewport<=0||w<=0||h<=0){inkEnabled=false;return;}
+ android.view.View web=getBridge().getWebView();int[] loc=new int[2];web.getLocationInWindow(loc);
+ float scale=(float)(web.getWidth()/viewport);
+ inkBounds.set(loc[0]+(float)x*scale,loc[1]+(float)y*scale,loc[0]+(float)(x+w)*scale,loc[1]+(float)(y+h)*scale);
+ try{livePaint.setColor(android.graphics.Color.parseColor(color));}catch(Exception ex){livePaint.setColor(0xff414b40);}
+ livePaint.setStyle(android.graphics.Paint.Style.STROKE);livePaint.setStrokeWidth(Math.max(1,width));livePaint.setStrokeCap(android.graphics.Paint.Cap.ROUND);livePaint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+ });}
+ @JavascriptInterface public void acknowledge(int generation){runOnUiThread(()->{if(generation==inkGeneration){inkPending=false;liveInk.reset();if(inkOverlay!=null)inkOverlay.invalidate();}});}
+
  @JavascriptInterface public void open(String png,String color,float width,boolean penOnly,boolean ruled){runOnUiThread(()->{
  try{
  android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(1000,700,android.graphics.Bitmap.Config.ARGB_8888);
