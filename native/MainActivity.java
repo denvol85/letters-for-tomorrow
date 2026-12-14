@@ -190,7 +190,7 @@ public class MainActivity extends BridgeActivity {
  float scale=(float)(web.getWidth()/viewport);
  inkBounds.set(loc[0]+(float)x*scale,loc[1]+(float)y*scale,loc[0]+(float)(x+w)*scale,loc[1]+(float)(y+h)*scale);
  try{livePaint.setColor(android.graphics.Color.parseColor(color));}catch(Exception ex){livePaint.setColor(0xff414b40);}
- livePaint.setStyle(android.graphics.Paint.Style.STROKE);inkWidth=Math.max(1,width);livePaint.setStrokeWidth(inkWidth);livePaint.setStrokeCap(android.graphics.Paint.Cap.ROUND);livePaint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+ livePaint.setStyle(android.graphics.Paint.Style.STROKE);inkWidth=Math.max(.25f,width);livePaint.setStrokeWidth(inkWidth);livePaint.setStrokeCap(android.graphics.Paint.Cap.ROUND);livePaint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
  });}
  @JavascriptInterface public void acknowledge(int generation,int sequence){runOnUiThread(()->{pendingInk.remove(sequence);inkPending=!pendingInk.isEmpty();if(inkOverlay!=null)inkOverlay.invalidate();});}
 
