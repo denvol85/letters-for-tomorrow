@@ -122,10 +122,36 @@ public class MainActivity extends BridgeActivity {
    });
    root.requestApplyInsets();
   }
+  getBridge().getWebView().addJavascriptInterface(new NativeInk(), "AndroidInk");
   getBridge().getWebView().addJavascriptInterface(new DiaryPrint(), "AndroidPrint");
   getBridge().getWebView().addJavascriptInterface(new DiaryLock(), "AndroidLock");
   getBridge().getWebView().addJavascriptInterface(new DiaryDrive(), "AndroidDrive");
   if(protectedDiary())getBridge().getWebView().setVisibility(android.view.View.INVISIBLE);
+ }
+ public class NativeInk {
+ @JavascriptInterface public void open(String png,String color,float width,boolean penOnly,boolean ruled){runOnUiThread(()->{
+ try{
+ android.graphics.Bitmap bitmap=android.graphics.Bitmap.createBitmap(1000,700,android.graphics.Bitmap.Config.ARGB_8888);
+ if(!png.isEmpty()){byte[] raw=android.util.Base64.decode(png,android.util.Base64.DEFAULT);android.graphics.Bitmap old=android.graphics.BitmapFactory.decodeByteArray(raw,0,raw.length);if(old==null)throw new IllegalArgumentException("Invalid ink");new android.graphics.Canvas(bitmap).drawBitmap(old,null,new android.graphics.Rect(0,0,1000,700),null);old.recycle();}
+ android.app.Dialog dialog=new android.app.Dialog(MainActivity.this,android.R.style.Theme_Material_Light_NoActionBar);
+ android.widget.LinearLayout root=new android.widget.LinearLayout(MainActivity.this);root.setOrientation(1);root.setBackgroundColor(0xfff8f3e9);
+ android.widget.LinearLayout bar=new android.widget.LinearLayout(MainActivity.this);
+ android.widget.Button cancel=new android.widget.Button(MainActivity.this);cancel.setText("Annulla / Cancel");bar.addView(cancel,new android.widget.LinearLayout.LayoutParams(0,-2,1));
+ android.widget.Button save=new android.widget.Button(MainActivity.this);save.setText("Salva / Save");bar.addView(save,new android.widget.LinearLayout.LayoutParams(0,-2,1));
+ root.addView(bar);
+ android.graphics.Paint brush=new android.graphics.Paint(3);brush.setColor(android.graphics.Color.parseColor(color));brush.setStrokeWidth(Math.max(1,width));brush.setStrokeCap(android.graphics.Paint.Cap.ROUND);brush.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+ android.graphics.Canvas target=new android.graphics.Canvas(bitmap);
+ android.view.View pad=new android.view.View(MainActivity.this){
+ int pointer=-1;float lastX,lastY;android.graphics.Paint display=new android.graphics.Paint(3);
+ float scale(){return Math.min(getWidth()/1000f,getHeight()/1400f);}
+ float left(){return (getWidth()-1000*scale())/2;}float top(){return (getHeight()-1400*scale())/2;}
+ @Override protected void onDraw(android.graphics.Canvas c){super.onDraw(c);float l=left(),t=top(),w=1000*scale(),h=1400*scale();display.setColor(0xffffffff);c.drawRect(l,t,l+w,t+h,display);if(ruled){display.setColor(0xffe6e9df);display.setStrokeWidth(1);for(int k=1;k<17;k++)c.drawLine(l,t+k*w*.084f,l+w,t+k*w*.084f,display);}c.drawBitmap(bitmap,null,new android.graphics.RectF(l,t,l+w,t+h),display);}
+ void sample(float x,float y){float a=(x-left())/scale(),b=(y-top())/(2*scale());target.drawLine(lastX,lastY,a,b,brush);lastX=a;lastY=b;}
+ @Override public boolean onTouchEvent(android.view.MotionEvent e){int action=e.getActionMasked(),idx=e.getActionIndex();if(action==0||action==5){if(pointer!=-1)return true;if(penOnly&&e.getToolType(idx)!=android.view.MotionEvent.TOOL_TYPE_STYLUS)return true;float x=e.getX(idx),y=e.getY(idx);if(x<left()||x>left()+1000*scale()||y<top()||y>top()+1400*scale())return true;pointer=e.getPointerId(idx);lastX=(x-left())/scale();lastY=(y-top())/(2*scale());target.drawCircle(lastX,lastY,brush.getStrokeWidth()/2,brush);invalidate();}else if(action==2&&pointer!=-1){int k=e.findPointerIndex(pointer);if(k>=0){for(int h=0;h<e.getHistorySize();h++)sample(e.getHistoricalX(k,h),e.getHistoricalY(k,h));sample(e.getX(k),e.getY(k));invalidate();}}else if(action==3){pointer=-1;}else if((action==1||action==6)&&e.getPointerId(idx)==pointer){sample(e.getX(idx),e.getY(idx));pointer=-1;invalidate();}return true;}
+ };
+ root.addView(pad,new android.widget.LinearLayout.LayoutParams(-1,0,1));dialog.setContentView(root);cancel.setOnClickListener(v->dialog.dismiss());save.setOnClickListener(v->{java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream();bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);String encoded=android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP);getBridge().getWebView().evaluateJavascript("window.nativeInkResult&&window.nativeInkResult("+org.json.JSONObject.quote(encoded)+")",null);dialog.dismiss();});dialog.show();dialog.getWindow().setLayout(-1,-1);
+ }catch(Exception e){android.widget.Toast.makeText(MainActivity.this,"Native ink unavailable",1).show();}
+ });}
  }
  public class DiaryPrint {
  @JavascriptInterface public void exportPdf(String encoded,String name){runOnUiThread(()->{try{if(pendingPdf!=null)return;pendingPdf=android.util.Base64.decode(encoded,2);android.content.Intent i=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);i.addCategory(android.content.Intent.CATEGORY_OPENABLE);i.setType("application/pdf");i.putExtra(android.content.Intent.EXTRA_TITLE,name);startActivityForResult(i,504);}catch(Exception e){pendingPdf=null;android.widget.Toast.makeText(MainActivity.this,"PDF unavailable",1).show();}});}
