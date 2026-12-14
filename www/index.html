@@ -48,14 +48,14 @@ if(type==='connected'){driveConnected=true;localStorage.setItem('lft-drive-conne
  toggle.onclick=()=>{nativeEnabled=!nativeEnabled;localStorage.setItem('lft-native-pen',nativeEnabled?'1':'0');toggle.textContent=nativeEnabled?'Penna nativa: ON':'Penna nativa: OFF';configureNative()};
  function configureNative(){
  let owner=[book,edit,page].join(':');if(owner!==nativeOwner){nativeOwner=owner;nativeGeneration++}
- let r=c.getBoundingClientRect(),enabled=nativeEnabled&&!$('editor').hidden&&!scrollMode&&!eraser&&!dragMode&&!inkMoving&&!textMoving&&!inlineTextMode&&c.style.pointerEvents!=='none'&&!document.hidden;
+ let r=c.getBoundingClientRect(),cs=getComputedStyle(c),sx=r.width/c.offsetWidth||1,sy=r.height/c.offsetHeight||1,bl=parseFloat(cs.borderLeftWidth)||0,bt=parseFloat(cs.borderTopWidth)||0,br=parseFloat(cs.borderRightWidth)||0,bb=parseFloat(cs.borderBottomWidth)||0; r={left:r.left+bl*sx,top:r.top+bt*sy,width:r.width-(bl+br)*sx,height:r.height-(bt+bb)*sy};let enabled=nativeEnabled&&!$('editor').hidden&&!scrollMode&&!eraser&&!dragMode&&!inkMoving&&!textMoving&&!inlineTextMode&&c.style.pointerEvents!=='none'&&!document.hidden;
  let args=[enabled,r.left,r.top,r.width,r.height,window.innerWidth,$('color').value,+$('width').value,penInputMode==='pen',nativeGeneration],sig=JSON.stringify(args);
  if(sig!==nativeConfig){nativeConfig=sig;window.AndroidInk.configure(...args)}
  }
- window.commitNativeStroke=(generation,points)=>{
+ window.commitNativeStroke=(generation,points,sequence)=>{
  try{if(generation!==nativeGeneration||$('editor').hidden||!points.length)return;
  snapshot();ctx.globalCompositeOperation='source-over';ctx.strokeStyle=$('color').value;ctx.lineWidth=+$('width').value;ctx.lineCap='round';ctx.lineJoin='round';ctx.fillStyle=ctx.strokeStyle;for(let i=0;i<points.length;i++){let [x,y,w]=points[i];ctx.lineWidth=w||+$('width').value;if(i){ctx.beginPath();ctx.moveTo(points[i-1][0],points[i-1][1]);ctx.lineTo(x,y);ctx.stroke()}ctx.beginPath();ctx.arc(x,y,ctx.lineWidth/2,0,Math.PI*2);ctx.fill()}autoSave();
- }finally{requestAnimationFrame(()=>requestAnimationFrame(()=>{window.AndroidInk.acknowledge(generation);nativeConfig='';configureNative()}))}
+ }finally{requestAnimationFrame(()=>requestAnimationFrame(()=>{window.AndroidInk.acknowledge(generation,sequence);nativeConfig='';configureNative()}))}
  };
  document.addEventListener('click',()=>requestAnimationFrame(configureNative));document.addEventListener('input',configureNative);window.addEventListener('scroll',configureNative,true);window.addEventListener('resize',configureNative);document.addEventListener('visibilitychange',configureNative);new ResizeObserver(configureNative).observe(c);new MutationObserver(configureNative).observe($('editor'),{attributes:true,attributeFilter:['hidden']});document.addEventListener('change',configureNative);configureNative();
 }
