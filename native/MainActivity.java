@@ -112,6 +112,12 @@ public class MainActivity extends BridgeActivity {
  @Override public void onWindowFocusChanged(boolean hasFocus){super.onWindowFocusChanged(hasFocus);if(hasFocus)applySystemBarContrast();}
  @Override public void onCreate(Bundle state) {
   super.onCreate(state);
+  getOnBackPressedDispatcher().addCallback(this,new androidx.activity.OnBackPressedCallback(true){
+   @Override public void handleOnBackPressed(){
+    if(authenticating)return;
+    getBridge().getWebView().evaluateJavascript("window.handleDeviceBack&&window.handleDeviceBack()",null);
+   }
+  });
   applySystemBarContrast();
   android.view.View root=getBridge().getWebView();
   if(android.os.Build.VERSION.SDK_INT>=30){
@@ -175,6 +181,7 @@ public class MainActivity extends BridgeActivity {
  return super.dispatchTouchEvent(e);
  }
  public class NativeInk {
+ @JavascriptInterface public void exitApp(){runOnUiThread(()->{if(!authenticating)moveTaskToBack(true);});}
  @JavascriptInterface public void configure(boolean enabled,double x,double y,double w,double h,double viewport,String color,float width,boolean penOnly,int generation){runOnUiThread(()->{
  if(inkActive||inkPending)return;
  inkEnabled=enabled;inkGeneration=generation;inkPenOnly=penOnly;
