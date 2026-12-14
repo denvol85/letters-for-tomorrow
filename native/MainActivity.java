@@ -145,11 +145,15 @@ public class MainActivity extends BridgeActivity {
  private final android.graphics.Canvas liveCanvas=new android.graphics.Canvas(liveBitmap);
  private final android.graphics.Paint bitmapPaint=new android.graphics.Paint(3);
  private org.json.JSONArray inkPoints=new org.json.JSONArray();
+ private org.json.JSONArray inkBatch=new org.json.JSONArray();
+ private final android.os.Handler inkHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+ private final Runnable inkFlush=()->flushInkBatch();
+ private void flushInkBatch(){if(inkActive||inkBatch.length()==0)return;inkHandler.removeCallbacks(inkFlush);int sequence=++inkSequence;pendingInk.put(sequence,liveBitmap.copy(android.graphics.Bitmap.Config.ARGB_8888,false));inkPending=true;String batch=inkBatch.toString();inkBatch=new org.json.JSONArray();liveBitmap.eraseColor(android.graphics.Color.TRANSPARENT);getBridge().getWebView().evaluateJavascript("window.commitNativeBatch&&window.commitNativeBatch("+inkGeneration+","+batch+","+sequence+")",null);if(inkOverlay!=null)inkOverlay.invalidate();}
  private void ensureInkOverlay(){
  if(inkOverlay!=null)return;
  android.view.ViewGroup decor=(android.view.ViewGroup)getWindow().getDecorView();
  inkOverlay=new android.view.View(this){
- @Override protected void onDraw(android.graphics.Canvas canvas){super.onDraw(canvas);if(!inkActive&&pendingInk.isEmpty())return;canvas.save();canvas.clipRect(inkBounds);canvas.translate(inkBounds.left,inkBounds.top);canvas.scale(inkBounds.width()/1000f,inkBounds.height()/700f);for(android.graphics.Bitmap bitmap:pendingInk.values())canvas.drawBitmap(bitmap,0,0,bitmapPaint);if(inkActive)canvas.drawBitmap(liveBitmap,0,0,bitmapPaint);canvas.restore();}
+ @Override protected void onDraw(android.graphics.Canvas canvas){super.onDraw(canvas);if(!inkActive&&pendingInk.isEmpty()&&inkBatch.length()==0)return;canvas.save();canvas.clipRect(inkBounds);canvas.translate(inkBounds.left,inkBounds.top);canvas.scale(inkBounds.width()/1000f,inkBounds.height()/700f);for(android.graphics.Bitmap bitmap:pendingInk.values())canvas.drawBitmap(bitmap,0,0,bitmapPaint);if(inkActive||inkBatch.length()>0)canvas.drawBitmap(liveBitmap,0,0,bitmapPaint);canvas.restore();}
  };
  inkOverlay.setClickable(false);inkOverlay.setFocusable(false);inkOverlay.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
  decor.addView(inkOverlay,new android.view.ViewGroup.LayoutParams(-1,-1));
@@ -170,20 +174,19 @@ public class MainActivity extends BridgeActivity {
  if(action==android.view.MotionEvent.ACTION_MOVE&&k>=0){for(int h=0;h<e.getHistorySize();h++)inkPoint(e.getHistoricalX(k,h),e.getHistoricalY(k,h),e.getToolType(k)==2?e.getHistoricalPressure(k,h):.55f,false);inkPoint(e.getX(k),e.getY(k),e.getToolType(k)==2?e.getPressure(k):.55f,false);inkOverlay.postInvalidateOnAnimation();}
  if(action==android.view.MotionEvent.ACTION_CANCEL||((action==1||action==6)&&e.getPointerId(idx)==inkPointer)){
  if(action!=3&&k>=0)inkPoint(e.getX(k),e.getY(k),e.getToolType(k)==2?e.getPressure(k):.55f,false);
- inkActive=false;inkPending=true;inkPointer=-1;int sequence=++inkSequence;pendingInk.put(sequence,liveBitmap.copy(android.graphics.Bitmap.Config.ARGB_8888,false));inkOverlay.invalidate();
- getBridge().getWebView().evaluateJavascript("window.commitNativeStroke&&window.commitNativeStroke("+inkGeneration+","+inkPoints.toString()+","+sequence+")",null);
+ inkActive=false;inkPointer=-1;inkBatch.put(inkPoints);inkHandler.removeCallbacks(inkFlush);inkHandler.postDelayed(inkFlush,220);inkOverlay.postInvalidateOnAnimation();
  }
  return true;
  }
  if(inkEnabled&&action==0&&inkBounds.contains(e.getX(),e.getY())&&(!inkPenOnly||e.getToolType(0)==android.view.MotionEvent.TOOL_TYPE_STYLUS)){
- ensureInkOverlay();inkActive=true;inkPointer=e.getPointerId(0);liveInk.reset();pressureInk.reset();liveBitmap.eraseColor(android.graphics.Color.TRANSPARENT);inkPoints=new org.json.JSONArray();inkPoint(e.getX(),e.getY(),e.getToolType(0)==2?e.getPressure(0):.55f,true);inkOverlay.invalidate();return true;
+ ensureInkOverlay();inkHandler.removeCallbacks(inkFlush);inkActive=true;inkPointer=e.getPointerId(0);liveInk.reset();pressureInk.reset();if(inkBatch.length()==0)liveBitmap.eraseColor(android.graphics.Color.TRANSPARENT);inkPoints=new org.json.JSONArray();inkPoint(e.getX(),e.getY(),e.getToolType(0)==2?e.getPressure(0):.55f,true);inkOverlay.invalidate();return true;
  }
- return super.dispatchTouchEvent(e);
+ if(action==0)flushInkBatch();return super.dispatchTouchEvent(e);
  }
  public class NativeInk {
  @JavascriptInterface public void exitApp(){runOnUiThread(()->{if(!authenticating)moveTaskToBack(true);});}
  @JavascriptInterface public void configure(boolean enabled,double x,double y,double w,double h,double viewport,String color,float width,boolean penOnly,int generation){runOnUiThread(()->{
- if(inkActive||inkPending)return;
+ if(inkActive)return;if(inkBatch.length()>0)flushInkBatch();if(inkPending)return;
  inkEnabled=enabled;inkGeneration=generation;inkPenOnly=penOnly;
  if(!enabled||viewport<=0||w<=0||h<=0){inkEnabled=false;return;}
  android.view.View web=getBridge().getWebView();int[] loc=new int[2];web.getLocationInWindow(loc);
