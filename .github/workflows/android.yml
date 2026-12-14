@@ -17,10 +17,25 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Validate embedded JavaScript
+        run: node -e "const s=require('fs').readFileSync('www/index.html','utf8'); for(const m of s.matchAll(/<script[^>]*>([\\s\\S]*?)<\\/script>/g)) new Function(m[1]);"
       - run: npm install
       - run: npx cap add android
       - run: npx cap sync android
       - run: cp native/MainActivity.java android/app/src/main/java/com/lettersfortomorrow/app/MainActivity.java
+      - name: Disable implicit Android cloud backup
+        run: |
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          p='android/app/src/main/AndroidManifest.xml'
+          ns='http://schemas.android.com/apk/res/android'
+          ET.register_namespace('android',ns)
+          t=ET.parse(p)
+          a=t.getroot().find('application')
+          a.set('{'+ns+'}allowBackup','false')
+          a.set('{'+ns+'}usesCleartextTraffic','false')
+          t.write(p,encoding='utf-8',xml_declaration=True)
+          PY
       - name: Add Google authorization library
         run: |
           printf '\n dependencies { implementation "com.google.android.gms:play-services-auth:21.3.0" }\n' >> android/app/build.gradle
@@ -72,6 +87,7 @@ jobs:
         working-directory: android
       - uses: actions/upload-artifact@v4
         with:
+          if-no-files-found: error
           name: letters-for-tomorrow-android
           path: |
             android/app/build/outputs/apk/debug/*.apk
