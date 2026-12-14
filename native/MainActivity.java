@@ -134,36 +134,36 @@ public class MainActivity extends BridgeActivity {
  private final android.graphics.RectF inkBounds=new android.graphics.RectF();
  private boolean inkEnabled=false,inkPenOnly=false,inkActive=false,inkPending=false;
  private int inkPointer=-1,inkGeneration=0;
- private float inkWidth=3;
+ private float inkWidth=3; private float inkLastX,inkLastY; private final android.graphics.Path pressureInk=new android.graphics.Path();
  private org.json.JSONArray inkPoints=new org.json.JSONArray();
  private void ensureInkOverlay(){
  if(inkOverlay!=null)return;
  android.view.ViewGroup decor=(android.view.ViewGroup)getWindow().getDecorView();
  inkOverlay=new android.view.View(this){
- @Override protected void onDraw(android.graphics.Canvas canvas){super.onDraw(canvas);if(!inkActive&&!inkPending)return;canvas.save();canvas.clipRect(inkBounds);canvas.translate(inkBounds.left,inkBounds.top);canvas.scale(inkBounds.width()/1000f,inkBounds.height()/700f);canvas.drawPath(liveInk,livePaint);canvas.restore();}
+ @Override protected void onDraw(android.graphics.Canvas canvas){super.onDraw(canvas);if(!inkActive&&!inkPending)return;canvas.save();canvas.clipRect(inkBounds);canvas.translate(inkBounds.left,inkBounds.top);canvas.scale(inkBounds.width()/1000f,inkBounds.height()/700f);android.graphics.Paint fill=new android.graphics.Paint(livePaint);fill.setStyle(android.graphics.Paint.Style.FILL);canvas.drawPath(pressureInk,fill);canvas.restore();}
  };
  inkOverlay.setClickable(false);inkOverlay.setFocusable(false);inkOverlay.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
  decor.addView(inkOverlay,new android.view.ViewGroup.LayoutParams(-1,-1));
  }
- private void inkPoint(float x,float y,boolean first){
+ private void inkPoint(float x,float y,float pressure,boolean first){
  float a=(x-inkBounds.left)*1000f/inkBounds.width(),b=(y-inkBounds.top)*700f/inkBounds.height();
- if(first){liveInk.moveTo(a,b);liveInk.lineTo(a+.01f,b);}else liveInk.lineTo(a,b);
- try{inkPoints.put(new org.json.JSONArray().put((double)a).put((double)b));}catch(Exception ignored){}
+ float width=inkWidth*Math.max(.45f,Math.min(1.65f,.45f+pressure)); float rad=width/2; if(!first){float dx=a-inkLastX,dy=b-inkLastY,len=(float)Math.hypot(dx,dy);if(len>0){float nx=-dy/len*rad,ny=dx/len*rad;pressureInk.moveTo(inkLastX+nx,inkLastY+ny);pressureInk.lineTo(a+nx,b+ny);pressureInk.lineTo(a-nx,b-ny);pressureInk.lineTo(inkLastX-nx,inkLastY-ny);pressureInk.close();}}pressureInk.addCircle(a,b,rad,android.graphics.Path.Direction.CCW);inkLastX=a;inkLastY=b;
+ try{inkPoints.put(new org.json.JSONArray().put((double)a).put((double)b).put((double)width));}catch(Exception ignored){}
  }
  @Override public boolean dispatchTouchEvent(android.view.MotionEvent e){
  int action=e.getActionMasked(),idx=e.getActionIndex();
  if(inkActive){
  int k=e.findPointerIndex(inkPointer);
- if(action==android.view.MotionEvent.ACTION_MOVE&&k>=0){for(int h=0;h<e.getHistorySize();h++)inkPoint(e.getHistoricalX(k,h),e.getHistoricalY(k,h),false);inkPoint(e.getX(k),e.getY(k),false);inkOverlay.invalidate();}
+ if(action==android.view.MotionEvent.ACTION_MOVE&&k>=0){for(int h=0;h<e.getHistorySize();h++)inkPoint(e.getHistoricalX(k,h),e.getHistoricalY(k,h),e.getToolType(k)==2?e.getHistoricalPressure(k,h):.55f,false);inkPoint(e.getX(k),e.getY(k),e.getToolType(k)==2?e.getPressure(k):.55f,false);inkOverlay.postInvalidateOnAnimation();}
  if(action==android.view.MotionEvent.ACTION_CANCEL||((action==1||action==6)&&e.getPointerId(idx)==inkPointer)){
- if(action!=3&&k>=0)inkPoint(e.getX(k),e.getY(k),false);
+ if(action!=3&&k>=0)inkPoint(e.getX(k),e.getY(k),e.getToolType(k)==2?e.getPressure(k):.55f,false);
  inkActive=false;inkPending=true;inkPointer=-1;inkOverlay.invalidate();
  getBridge().getWebView().evaluateJavascript("window.commitNativeStroke&&window.commitNativeStroke("+inkGeneration+","+inkPoints.toString()+")",null);
  }
  return true;
  }
  if(inkEnabled&&!inkPending&&action==0&&inkBounds.contains(e.getX(),e.getY())&&(!inkPenOnly||e.getToolType(0)==android.view.MotionEvent.TOOL_TYPE_STYLUS)){
- ensureInkOverlay();inkActive=true;inkPointer=e.getPointerId(0);liveInk.reset();inkPoints=new org.json.JSONArray();inkPoint(e.getX(),e.getY(),true);inkOverlay.invalidate();return true;
+ ensureInkOverlay();inkActive=true;inkPointer=e.getPointerId(0);liveInk.reset();pressureInk.reset();inkPoints=new org.json.JSONArray();inkPoint(e.getX(),e.getY(),e.getToolType(0)==2?e.getPressure(0):.55f,true);inkOverlay.invalidate();return true;
  }
  return super.dispatchTouchEvent(e);
  }
@@ -176,7 +176,7 @@ public class MainActivity extends BridgeActivity {
  float scale=(float)(web.getWidth()/viewport);
  inkBounds.set(loc[0]+(float)x*scale,loc[1]+(float)y*scale,loc[0]+(float)(x+w)*scale,loc[1]+(float)(y+h)*scale);
  try{livePaint.setColor(android.graphics.Color.parseColor(color));}catch(Exception ex){livePaint.setColor(0xff414b40);}
- livePaint.setStyle(android.graphics.Paint.Style.STROKE);livePaint.setStrokeWidth(Math.max(1,width));livePaint.setStrokeCap(android.graphics.Paint.Cap.ROUND);livePaint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+ livePaint.setStyle(android.graphics.Paint.Style.STROKE);inkWidth=Math.max(1,width);livePaint.setStrokeWidth(inkWidth);livePaint.setStrokeCap(android.graphics.Paint.Cap.ROUND);livePaint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
  });}
  @JavascriptInterface public void acknowledge(int generation){runOnUiThread(()->{if(generation==inkGeneration){inkPending=false;liveInk.reset();if(inkOverlay!=null)inkOverlay.invalidate();}});}
 
