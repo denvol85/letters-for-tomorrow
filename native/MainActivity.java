@@ -7,6 +7,55 @@ import android.webkit.JavascriptInterface;
 import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
  private boolean unlocked=false, authenticating=false;
+ private com.android.billingclient.api.BillingClient billingClient;
+ private com.android.billingclient.api.ProductDetails premiumProduct;
+ private boolean billingReady=false;
+ private static final String PREMIUM_ID="premium_lifetime";
+ private void commerceEvent(String type,String value){runOnUiThread(()->getBridge().getWebView().evaluateJavascript("window.commerceEvent&&window.commerceEvent("+org.json.JSONObject.quote(type)+","+org.json.JSONObject.quote(value)+")",null));}
+ private void checkPremium(){
+  if(billingClient==null||!billingReady)return;
+  billingClient.queryPurchasesAsync(com.android.billingclient.api.QueryPurchasesParams.newBuilder().setProductType(com.android.billingclient.api.BillingClient.ProductType.INAPP).build(),(result,purchases)->{
+   if(result.getResponseCode()!=com.android.billingclient.api.BillingClient.BillingResponseCode.OK){commerceEvent("error","Unable to check purchases");return;}
+   boolean owned=false;
+   for(com.android.billingclient.api.Purchase purchase:purchases){
+    if(purchase.getProducts().contains(PREMIUM_ID)&&purchase.getPurchaseState()==com.android.billingclient.api.Purchase.PurchaseState.PURCHASED){
+     owned=true;
+     if(!purchase.isAcknowledged())billingClient.acknowledgePurchase(com.android.billingclient.api.AcknowledgePurchaseParams.newBuilder().setPurchaseToken(purchase.getPurchaseToken()).build(),(ack)->{if(ack.getResponseCode()!=com.android.billingclient.api.BillingClient.BillingResponseCode.OK)commerceEvent("error","Purchase acknowledgement failed");});
+    }
+   }
+   commerceEvent("entitlement",owned?"true":"false");
+  });
+ }
+ private void connectBilling(){
+  billingClient=com.android.billingclient.api.BillingClient.newBuilder(this).setListener((result,purchases)->{
+   if(result.getResponseCode()==com.android.billingclient.api.BillingClient.BillingResponseCode.OK&&purchases!=null)checkPremium();
+   else if(result.getResponseCode()!=com.android.billingclient.api.BillingClient.BillingResponseCode.USER_CANCELED)commerceEvent("error","Purchase could not be completed");
+  }).enablePendingPurchases(com.android.billingclient.api.PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()).build();
+  billingClient.startConnection(new com.android.billingclient.api.BillingClientStateListener(){
+   @Override public void onBillingSetupFinished(com.android.billingclient.api.BillingResult result){
+    if(result.getResponseCode()!=com.android.billingclient.api.BillingClient.BillingResponseCode.OK)return;
+    billingReady=true;
+    java.util.List<com.android.billingclient.api.QueryProductDetailsParams.Product> list=java.util.Collections.singletonList(com.android.billingclient.api.QueryProductDetailsParams.Product.newBuilder().setProductId(PREMIUM_ID).setProductType(com.android.billingclient.api.BillingClient.ProductType.INAPP).build());
+    billingClient.queryProductDetailsAsync(com.android.billingclient.api.QueryProductDetailsParams.newBuilder().setProductList(list).build(),(r,details)->{
+     if(r.getResponseCode()==com.android.billingclient.api.BillingClient.BillingResponseCode.OK&&!details.isEmpty()){
+      premiumProduct=details.get(0);commerceEvent("ready","true");
+     }
+     checkPremium();
+    });
+   }
+   @Override public void onBillingServiceDisconnected(){billingReady=false;commerceEvent("ready","false");}
+  });
+ }
+ public class DiaryCommerce {
+  @JavascriptInterface public void purchase(){runOnUiThread(()->{
+   if(!billingReady||premiumProduct==null){commerceEvent("error","Premium not available in this build");return;}
+   com.android.billingclient.api.BillingFlowParams.ProductDetailsParams product=com.android.billingclient.api.BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(premiumProduct).build();
+   billingClient.launchBillingFlow(MainActivity.this,com.android.billingclient.api.BillingFlowParams.newBuilder().setProductDetailsParamsList(java.util.Collections.singletonList(product)).build());
+  });}
+  @JavascriptInterface public void restore(){runOnUiThread(()->checkPremium());}
+  @JavascriptInterface public void setLibraryVisible(boolean visible){} // Ads require a consent-aware integration; never show unconsented ads.
+ }
+
  private final int AUTH=501, EXPORT=502;
  private String pendingBackup; private byte[] pendingPdf;
  private volatile String driveToken; private boolean driveBusy=false;
@@ -142,6 +191,8 @@ public class MainActivity extends BridgeActivity {
   getBridge().getWebView().addJavascriptInterface(new DiaryPrint(), "AndroidPrint");
   getBridge().getWebView().addJavascriptInterface(new DiaryLock(), "AndroidLock");
   getBridge().getWebView().addJavascriptInterface(new DiaryDrive(), "AndroidDrive");
+  getBridge().getWebView().addJavascriptInterface(new DiaryCommerce(), "AndroidCommerce");
+  connectBilling();
   if(protectedDiary())getBridge().getWebView().setVisibility(android.view.View.INVISIBLE);
  }
  private android.view.View inkOverlay;
