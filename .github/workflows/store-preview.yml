@@ -1,0 +1,29 @@
+name: Italian store screenshots and offline checks
+on:
+  push:
+    branches: [qa/play-store-it-v3]
+    paths: ['qa/**', '.github/workflows/store-preview.yml', 'www/**']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run Italian UI on the runner's Chrome
+        run: |
+          npm install --prefix qa --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          node qa/store.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: italian-store-preview
+          path: qa/out/
+          if-no-files-found: error
+          retention-days: 7
