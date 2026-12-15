@@ -24,8 +24,8 @@ jobs:
       - run: npx cap sync android
       - name: Target Android API 36
         run: |
-          sed -i -E 's/(compileSdkVersion|targetSdkVersion) = [0-9]+/\\1 = 36/g' android/variables.gradle
-          sed -i -E 's/(compileSdk|targetSdk) [0-9]+/\\1 36/g' android/app/build.gradle
+          sed -i -E 's/(compileSdkVersion|targetSdkVersion) = [0-9]+/\1 = 36/g' android/variables.gradle
+          sed -i -E 's/(compileSdk|targetSdk) [0-9]+/\1 36/g' android/app/build.gradle
       - name: Set Android release version for Play upgrade
         run: |
           sed -i -E 's/versionCode [0-9]+/versionCode 3/' android/app/build.gradle
