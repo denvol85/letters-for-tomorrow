@@ -39,6 +39,9 @@ jobs:
       - name: Add Google authorization library
         run: |
           printf '\n dependencies { implementation "com.google.android.gms:play-services-auth:21.3.0" }\n' >> android/app/build.gradle
+      - name: Add Google Play Billing library
+        run: |
+          printf '\\n dependencies { implementation "com.android.billingclient:billing:7.1.1" }\\n' >> android/app/build.gradle
       - name: Install launcher artwork
         run: |
           mkdir -p android/app/src/main/res/drawable
