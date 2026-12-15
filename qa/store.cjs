@@ -39,7 +39,7 @@ const books=[
 (async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});
  try {
-  const page=await browser.newPage({viewport:{width:414,height:736},deviceScaleFactor:3,locale:'it-IT',isMobile:true,hasTouch:true,serviceWorkers:'block',acceptDownloads:true});
+  const page=await browser.newPage({viewport:{width:504,height:896},deviceScaleFactor:2.5,locale:'it-IT',isMobile:true,hasTouch:true,serviceWorkers:'block',acceptDownloads:true});
   page.setDefaultTimeout(7500);
   const errors=[];
   page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
@@ -53,7 +53,7 @@ const books=[
   });
   const ready=()=>page.waitForFunction(()=>document.querySelector('main') && !document.querySelector('main').inert && typeof storage!=='undefined' && !!storage);
   const tap=sel=>page.locator(sel).first().click();
-  async function shot(name,anchor,top=16){
+  async function shot(name,anchor,top=9){
     if(anchor) await page.evaluate(([sel,pad])=>window.scrollTo(0,document.querySelector(sel).getBoundingClientRect().top+scrollY-pad),[anchor,top]);
     await page.evaluate(async()=>{await document.fonts.ready; await Promise.all([...document.images].filter(el=>el.src).map(el=>el.decode().catch(()=>{})))});
     await page.waitForTimeout(300);
@@ -69,10 +69,13 @@ const books=[
   assert.equal(await page.locator('#covers button').count(),4);
   console.log('PASS saved diaries after reload');
   await shot('library');
+  await page.setViewportSize({width:540,height:960});
+  await shot('shelf');
+  await page.setViewportSize({width:504,height:896});
   await tap('#covers button');
   await shot('diary');
   await tap('#browseDiary');await page.waitForTimeout(700);
-  await shot('reader','#letters section');
+  await shot('reader','#letters section',83);
   await tap('#browseDiary');
   await tap('#letters section');
   await page.waitForSelector('#compactTools');
@@ -86,14 +89,37 @@ const books=[
   await page.locator('#covers button').nth(1).click();
   await tap('#letters section');
   await shot('sea','#compactTools');
+  await page.setViewportSize({width:576,height:1024});
+  await shot('tools','#compactTools');
+  await tap('#penTool');
+  await page.evaluate(()=>{
+    const input=document.getElementById('color');
+    input.value='#b55f54';input.dispatchEvent(new Event('input',{bubbles:true}));
+    document.getElementById('ink').scrollIntoView({block:'center'});
+  });
+  await page.waitForTimeout(300);
+  const box=await page.locator('#ink').boundingBox();
+  for(let n=0;n<=80;n++){
+    const a=2*Math.PI*n/80;
+    const dx=Math.sin(a)**3;
+    const dy=(13*Math.cos(a)-5*Math.cos(2*a)-2*Math.cos(3*a)-Math.cos(4*a))/16;
+    await page.mouse.move(box.x+box.width*(.78+.054*dx-.009*dy),box.y+box.height*(.091-.037*dy-.006*dx));
+    if(n===0)await page.mouse.down();
+  }
+  await page.mouse.up();
+  await tap('#scrollTool');
+  await shot('drawn','#compactTools');
+  await page.setViewportSize({width:504,height:896});
   await page.fill('#title','La nostra barchetta');
   await page.waitForFunction(()=>document.getElementById('saveStatus').textContent==='Salvato');
   await page.reload();await ready();
   await page.waitForFunction(()=>db.books[1]?.letters?.[0]?.title==='La nostra barchetta');
   console.log('PASS autosave and reload');
+  assert(await page.evaluate(()=>db.books[1].letters[0].pages[0].startsWith('data:image/png')));
+  console.log('PASS pen stroke persisted after reload');
   await page.locator('#covers button').nth(1).click();
   await tap('#browseDiary');await page.waitForTimeout(700);
-  await shot('seareader','#letters section');
+  await shot('seareader','#letters section',83);
   await tap('#browseDiary');
   const getFile=async id=>{const [dl]=await Promise.all([page.waitForEvent('download',{timeout:15000}),page.evaluate(id=>document.getElementById(id).click(),id)]);return dl.path()};
   const pdf=fs.readFileSync(await getFile('diaryPdf'));
@@ -110,6 +136,23 @@ const books=[
   await page.reload();await ready();
   assert(await page.evaluate(orig=>JSON.stringify(db)===orig,snapshot));
   console.log('PASS encrypted local backup, restore and exact comparison after reload');
+  // Test only the local limit checks using simulated Billing events, no purchases.
+  const limits=await page.evaluate(()=>{
+    const saved=db;
+    try {
+      db={books:Array.from({length:5},()=>({letters:Array(10).fill({})}))};
+      window.commerceEvent('ready','true');
+      window.commerceEvent('entitlement','false');
+      const full=[freeLimit('diary'),freeLimit('letter')];
+      window.commerceEvent('entitlement','true');
+      const premium=[freeLimit('diary'),freeLimit('letter')];
+      window.commerceEvent('entitlement','false');
+      db.books.pop();db.books[0].letters.pop();
+      return {full,premium,below:[freeLimit('diary'),freeLimit('letter')]};
+    }finally{db=saved}
+  });
+  assert.deepEqual(limits,{full:[true,true],premium:[false,false],below:[false,false]});
+  console.log('PASS client limit thresholds with simulated commerce state only');
   assert.deepEqual(errors,[]);
  }finally{await browser.close()}
 })().catch(err=>{console.error(err.message,err.stack?.slice(-500));process.exitCode=1});
