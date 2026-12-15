@@ -36,8 +36,9 @@ public class MainActivity extends BridgeActivity {
     if(result.getResponseCode()!=com.android.billingclient.api.BillingClient.BillingResponseCode.OK)return;
     billingReady=true;
     java.util.List<com.android.billingclient.api.QueryProductDetailsParams.Product> list=java.util.Collections.singletonList(com.android.billingclient.api.QueryProductDetailsParams.Product.newBuilder().setProductId(PREMIUM_ID).setProductType(com.android.billingclient.api.BillingClient.ProductType.INAPP).build());
-    billingClient.queryProductDetailsAsync(com.android.billingclient.api.QueryProductDetailsParams.newBuilder().setProductList(list).build(),(r,details)->{
-     if(r.getResponseCode()==com.android.billingclient.api.BillingClient.BillingResponseCode.OK&&!details.isEmpty()){
+    billingClient.queryProductDetailsAsync(com.android.billingclient.api.QueryProductDetailsParams.newBuilder().setProductList(list).build(),(r,queryResult)->{
+     java.util.List<com.android.billingclient.api.ProductDetails> details=queryResult.getProductDetailsList();
+     if(r.getResponseCode()==com.android.billingclient.api.BillingClient.BillingResponseCode.OK&&details!=null&&!details.isEmpty()){
       premiumProduct=details.get(0);commerceEvent("ready","true");
      }
      checkPremium();
