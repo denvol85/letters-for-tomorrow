@@ -22,6 +22,10 @@ jobs:
       - run: npm install
       - run: npx cap add android
       - run: npx cap sync android
+      - name: Set Android release version for Play upgrade
+        run: |
+          sed -i -E 's/versionCode [0-9]+/versionCode 2/' android/app/build.gradle
+          sed -i -E 's/versionName "[^"]+"/versionName "1.1"/' android/app/build.gradle
       - run: cp native/MainActivity.java android/app/src/main/java/com/lettersfortomorrow/app/MainActivity.java
       - name: Disable implicit Android cloud backup
         run: |
@@ -31,7 +35,11 @@ jobs:
           ns='http://schemas.android.com/apk/res/android'
           ET.register_namespace('android',ns)
           t=ET.parse(p)
-          a=t.getroot().find('application')
+          root=t.getroot()
+          permission='{'+ns+'}name'
+          if not any(x.get(permission)=='com.android.vending.BILLING' for x in root.findall('uses-permission')):
+            ET.SubElement(root,'uses-permission',{permission:'com.android.vending.BILLING'})
+          a=root.find('application')
           a.set('{'+ns+'}allowBackup','false')
           a.set('{'+ns+'}usesCleartextTraffic','false')
           t.write(p,encoding='utf-8',xml_declaration=True)
