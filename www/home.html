@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="it"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light">
+<title>Letters for Tomorrow · Diario personale / Personal journal</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#193f34;--text:#2c4038;--rust:#8f472e;--line:#d9dacf;--paper:#fffdf7;--serif:Georgia,'Times New Roman',serif}
+html{background:#f4f1e9;color:var(--text);font:100%/1.6 system-ui,Arial,sans-serif;scroll-padding-top:12px}
+body{margin:0;overflow-wrap:anywhere}a{color:var(--ink);text-underline-offset:.2em;text-decoration-thickness:1px}a:hover{color:var(--rust)}a:focus-visible{outline:3px solid var(--rust);outline-offset:4px}
+#english{display:none}#english:target{display:block}#english:target~#italiano{display:none}
+.top{border-bottom:1px solid var(--line);background:var(--paper)}.bar,main,footer{width:min(65rem,100% - 3rem);margin:auto}
+.bar,nav,.brand,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.bar{min-height:4.7rem}.brand{text-decoration:none;justify-content:flex-start;gap:.65rem;color:var(--ink);font:1.37rem/1.1 var(--serif);letter-spacing:-.02em}
+.brand svg{height:1.62rem;width:2rem;color:var(--rust);flex:none}.lang{gap:.7rem;font-size:.94rem}.lang span{border-left:1px solid var(--line);height:.94rem}
+main{background:var(--paper);margin:2.4rem auto 1.2rem;padding:clamp(1.7rem,5vw,4.4rem);box-shadow:0 6px 24px #33210007;border-top:4px solid var(--ink)}
+h1,h2{color:var(--ink);font-family:var(--serif);line-height:1.08;letter-spacing:-.03em;font-weight:400;text-wrap:pretty;margin:0}
+.label,.number{font:700 .77rem/1.3 system-ui,Arial,sans-serif;letter-spacing:.13em;color:var(--rust);text-transform:uppercase}
+h1{font-size:clamp(2.6rem,6vw,4.9rem);margin:.3em 0;letter-spacing:-.045em}h2{font-size:clamp(1.48rem,3vw,2rem);letter-spacing:-.02em;line-height:1.17}
+p{margin:.65rem 0 0}.lead{font-size:clamp(1.08rem,1.8vw,1.24rem);line-height:1.56;margin-bottom:1.5rem}
+.hero{display:grid;grid-template-columns:1.2fr 1fr;gap:2.4rem;align-items:center}
+.art{width:100%;height:auto;max-width:23rem;place-self:center}
+.actions{display:flex;align-items:center;gap:1.15rem;flex-wrap:wrap;font-size:.975rem;font-weight:600}
+.go{display:inline-flex;align-items:center;gap:.9rem;color:var(--paper);background:var(--ink);padding:.75rem 1.15rem;border-radius:.45rem;text-decoration:none}
+.go:hover{background:#275844;color:white}
+.features{border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr;gap:2.8rem;padding:2.25rem 0;margin-top:3rem}
+.features .number{display:block;margin:0 0 .7rem}.features p,.support p{font-size:1.02rem;line-height:1.65}
+.support{background:#edf1e8;padding:1.35rem 1.55rem;border-left:3px solid #859574}.support strong{font:1.5rem/1.2 var(--serif);color:var(--ink)}
+.links{margin-top:1.8rem;flex-wrap:wrap;justify-content:flex-start;gap:.65rem 1.45rem;font-weight:600;font-size:.96rem}
+footer{padding:0 0 1.8rem;flex-wrap:wrap;font-size:.93rem;gap:.5rem;color:#475f55}
+.terms main{max-width:54rem;padding:clamp(1.8rem,5vw,4rem) clamp(1.5rem,6.2vw,5rem)}
+.terms .bar,.terms footer{max-width:54rem}
+.terms h1{font-size:clamp(2.32rem,5vw,3.55rem)}.row{flex-wrap:wrap;gap:.45rem;line-height:1.35}
+time{font-size:.92rem;color:#496057}
+.rule{margin-top:1.6rem;border-top:1px solid var(--line);padding-top:1.5rem;display:grid;grid-template-columns:2.5rem 1fr}
+.rule .number{padding-top:.55rem}.rule h2{font-size:1.62rem}.rule p{font-size:1.045rem;line-height:1.65}.terms .links{border-top:1px solid var(--line);padding-top:1.3rem}
+@media(max-width:750px){
+.bar,footer{width:calc(100% - 2rem)}.bar{min-height:4.1rem;gap:.6rem}.brand{font-size:1.12rem;gap:.46rem}.brand svg{width:1.6rem}.lang{font-size:.86rem;gap:.46rem}
+main,.terms main{margin:0 auto 1rem;width:100%;padding:1.9rem max(1.18rem,5vw);border-top-width:2px;box-shadow:none}.features,.hero{grid-template-columns:1fr;gap:1.6rem}.hero h1{font-size:clamp(2.65rem,11vw,3.9rem)}
+.art{max-width:16.5rem}.lead{font-size:1.06rem;margin-bottom:1.2rem}
+.features{margin-top:1.25rem;padding:1.7rem 0}.features .number{margin-bottom:.4rem}.features h2{font-size:1.66rem}
+.rule{grid-template-columns:1.9rem 1fr}.rule p,.features p,.support p{font-size:1rem}.support{padding:1.15rem}.rule h2{font-size:1.43rem}.rule .number{padding-top:.41rem}
+.actions{gap:.9rem;font-size:.94rem}.links{font-size:.94rem}}
+@media(max-width:400px){.brand svg{display:none}.brand{max-width:8rem}.lang{gap:.4rem}.bar{width:calc(100% - 2.2rem)}}
+@media print{body{background:white}main{box-shadow:none}.lang{display:none}.rule,.features,.support{break-inside:avoid}a{color:inherit}.go{color:white}}
+</style></head>
+<body><div id="english" class="home" lang="en"><div class="top"><div class="bar"><a class="brand" href="https://letters-for-tomorrow.denise-vollaro1.workers.dev/home.html#english"><svg viewBox="0 0 38 30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="34" height="23" rx="3"/><path d="M3 6l16 12L35 6M3 25l11-10m21 10L24 15"/><circle cx="19" cy="17" r="3.1" fill="#fffdf8"/></svg><span lang="en">Letters for Tomorrow</span></a><nav class="lang" aria-label="Lingua / Language"><a href="#italiano" lang="it">Italiano</a><span></span><a href="#english" lang="en">English</a></nav></div></div><main><div class="hero"><header><div class="label">A journal by DV DigitalStudio</div><h1 lang="en">Letters for<br>Tomorrow</h1><p class="lead">Write a letter by hand, add a photo and collect the pages in a journal you can revisit or give to someone you love.</p><nav class="actions"><a class="go" href="https://letters-for-tomorrow.denise-vollaro1.workers.dev/">Open the web journal <span aria-hidden="true">→</span></a><a href="https://letters-for-tomorrow.denise-vollaro1.workers.dev/privacy.html">Privacy policy</a></nav></header><svg class="art" viewBox="0 0 400 346" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<defs>
+<linearGradient id="sage-en" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#98ac8e"/><stop offset="1" stop-color="#647f68"/></linearGradient></defs>
+<ellipse cx="198" cy="312" rx="162" ry="15" fill="#573e1c" opacity=".06"/>
+<g transform="rotate(6 210 180)">
+<path d="M48 143L185 35Q199 23 215 36L351 143V298Q351 310 338 310H60Q48 310 48 298Z" fill="#496850"/>
+<path d="M49 147L189 43Q199 33 211 43L351 148L200 257Z" fill="#789077"/>
+<g transform="rotate(-13 200 140)"><rect x="83" y="46" width="230" height="206" fill="#f3ebd7" rx="4"/><rect x="83" y="42" width="230" height="206" fill="#fffdf5" stroke="#d7cdb5" rx="4"/><path d="M93 89h210m-210 23h210m-210 23h210m-210 23h210m-210 23h210m-210 23h210" stroke="#c6d5cb" stroke-width="1"/>
+<path d="M112 50V225" stroke="#d3a595" opacity=".7"/><path d="M130 85c8 2 15-3 16-9 3-10-9-11-9 0 0 14 14 6 19 2l-1 6 9-7c-5 10 5 6 9 2l7 5 11-2m-55 23q18-1 31-4t32 1m-76 25q22 0 35-2t35 0m-65 25q27-5 51-3" fill="none" stroke="#476052" stroke-linecap="round" stroke-width="2.1"/>
+</g>
+<g transform="rotate(9 272 148)"><path d="M193 75h127v144H193z" fill="#7b6543" opacity=".15"/><path d="M197 71h127v143H197z" fill="#fffefb" stroke="#dfd5bf"/><path d="M204 78h113v112H204z" fill="#a2c6c4"/><circle cx="278" cy="111" r="20" fill="#ffefc5"/>
+<path d="M204 132q28-29 63-4t50-3v65H204" fill="#648e84"/><path d="M204 148l113-9v51H204" fill="#b5d5cd"/>
+<path d="M204 142q64 1 36 20t50 28h-86" fill="#f2d6ae"/><path d="M204 141q68 2 41 20t53 29" fill="none" stroke="#fff9e3" stroke-width="3"/></g>
+<path d="M48 142l152 102 151-102v154q0 14-14 14H62q-14 0-14-14z" fill="url(#sage-en)"/>
+<path d="M48 143l152 101 151-101" stroke="#cbd7b8" fill="none" stroke-width="2"/>
+<path d="M49 302l130-85q20-16 41 0l130 85q-3 8-13 8H62q-11 0-13-8" fill="#a9ba98"/>
+<path d="M50 302l129-85q20-16 41 0l129 85" fill="none" stroke="#d8dfc7" stroke-width="1.6"/>
+<circle cx="199" cy="237" r="24" fill="#755541" opacity=".22"/><circle cx="199" cy="233" r="23" fill="#af6048"/><circle cx="199" cy="233" r="19.3" fill="none" stroke="#e8aa8a" stroke-width="1.3"/>
+<path d="M199 244c-5-5-15-10-12-17q4-7 12 0 8-7 12 0c3 7-7 12-12 17" fill="#fff2d6"/></g></svg></div>
+    <div class="features"><section><span class="number">01</span><h2>Make each page your own</h2><p>Write and draw without creating an account. Pick a cover, add a dedication and export your journal as a PDF to print or share.</p></section><section><span class="number">02</span><h2>A copy on Google Drive</h2><p>On Android, you can connect Drive to save encrypted backups, restore your journal and keep it in sync. The app asks for permission to manage its backups, synced copies and any PDFs you choose to save to Drive.</p></section></div><aside class="support"><strong>Where do your memories go?</strong><p>Your journal stays on your device or in the browser you use. Before switching phones or clearing your data, make a backup and keep your password safe. Exported PDFs can be read without a password.</p></aside><nav class="links"><a href="https://letters-for-tomorrow.denise-vollaro1.workers.dev/privacy.html">Privacy policy</a><a href="https://letters-for-tomorrow.denise-vollaro1.workers.dev/terms.html#english">Terms of service</a><a href="mailto:dvdigitalstudio.apps@gmail.com">Support</a></nav></main><footer><span>DV DigitalStudio</span><a href="mailto:dvdigitalstudio.apps@gmail.com">dvdigitalstudio.apps@gmail.com</a></footer></div>
+<div id="italiano" class="home" lang="it"><div class="top"><div class="bar"><a class="brand" href="https://letters-for-tomorrow.denise-vollaro1.workers.dev/home.html#italiano"><svg viewBox="0 0 38 30" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="34" height="23" rx="3"/><path d="M3 6l16 12L35 6M3 25l11-10m21 10L24 15"/><circle cx="19" cy="17" r="3.1" fill="#fffdf8"/></svg><span lang="en">Letters for Tomorrow</span></a><nav class="lang" aria-label="Lingua / Language"><a href="#italiano" lang="it">Italiano</a><span></span><a href="#english" lang="en">English</a></nav></div></div><main><div class="hero"><header><div class="label">Un diario di DV DigitalStudio</div><h1 lang="en">Letters for<br>Tomorrow</h1><p class="lead">Scrivi una lettera a mano, aggiungi una foto e raccogli le pagine in un diario da rileggere o regalare.</p><nav class="actions"><a class="go" href="https://letters-for-tomorrow.denise-vollaro1.workers.dev/">Apri il diario web <span aria-hidden="true">→</span></a><a href="https://letters-for-tomorrow.denise-vollaro1.workers.dev/privacy.html">Informativa sulla privacy</a></nav></header><svg class="art" viewBox="0 0 400 346" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<defs>
+<linearGradient id="sage-it" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#98ac8e"/><stop offset="1" stop-color="#647f68"/></linearGradient></defs>
+<ellipse cx="198" cy="312" rx="162" ry="15" fill="#573e1c" opacity=".06"/>
+<g transform="rotate(6 210 180)">
+<path d="M48 143L185 35Q199 23 215 36L351 143V298Q351 310 338 310H60Q48 310 48 298Z" fill="#496850"/>
+<path d="M49 147L189 43Q199 33 211 43L351 148L200 257Z" fill="#789077"/>
+<g transform="rotate(-13 200 140)"><rect x="83" y="46" width="230" height="206" fill="#f3ebd7" rx="4"/><rect x="83" y="42" width="230" height="206" fill="#fffdf5" stroke="#d7cdb5" rx="4"/><path d="M93 89h210m-210 23h210m-210 23h210m-210 23h210m-210 23h210m-210 23h210" stroke="#c6d5cb" stroke-width="1"/>
+<path d="M112 50V225" stroke="#d3a595" opacity=".7"/><path d="M130 85c8 2 15-3 16-9 3-10-9-11-9 0 0 14 14 6 19 2l-1 6 9-7c-5 10 5 6 9 2l7 5 11-2m-55 23q18-1 31-4t32 1m-76 25q22 0 35-2t35 0m-65 25q27-5 51-3" fill="none" stroke="#476052" stroke-linecap="round" stroke-width="2.1"/>
+</g>
+<g transform="rotate(9 272 148)"><path d="M193 75h127v144H193z" fill="#7b6543" opacity=".15"/><path d="M197 71h127v143H197z" fill="#fffefb" stroke="#dfd5bf"/><path d="M204 78h113v112H204z" fill="#a2c6c4"/><circle cx="278" cy="111" r="20" fill="#ffefc5"/>
+<path d="M204 132q28-29 63-4t50-3v65H204" fill="#648e84"/><path d="M204 148l113-9v51H204" fill="#b5d5cd"/>
+<path d="M204 142q64 1 36 20t50 28h-86" fill="#f2d6ae"/><path d="M204 141q68 2 41 20t53 29" fill="none" stroke="#fff9e3" stroke-width="3"/></g>
+<path d="M48 142l152 102 151-102v154q0 14-14 14H62q-14 0-14-14z" fill="url(#sage-it)"/>
+<path d="M48 143l152 101 151-101" stroke="#cbd7b8" fill="none" stroke-width="2"/>
+<path d="M49 302l130-85q20-16 41 0l130 85q-3 8-13 8H62q-11 0-13-8" fill="#a9ba98"/>
+<path d="M50 302l129-85q20-16 41 0l129 85" fill="none" stroke="#d8dfc7" stroke-width="1.6"/>
+<circle cx="199" cy="237" r="24" fill="#755541" opacity=".22"/><circle cx="199" cy="233" r="23" fill="#af6048"/><circle cx="199" cy="233" r="19.3" fill="none" stroke="#e8aa8a" stroke-width="1.3"/>
+<path d="M199 244c-5-5-15-10-12-17q4-7 12 0 8-7 12 0c3 7-7 12-12 17" fill="#fff2d6"/></g></svg></div>
+    <div class="features"><section><span class="number">01</span><h2>Ogni pagina è tua</h2><p>Puoi scrivere e disegnare senza creare un account. Scegli una copertina, aggiungi una dedica e salva il diario in PDF per stamparlo o condividerlo.</p></section><section><span class="number">02</span><h2>Una copia su Google Drive</h2><p>Su Android puoi collegare Drive per salvare backup cifrati, ripristinare il diario e sincronizzarlo. L’app ti chiede il permesso di gestire su Drive i suoi backup, le copie di sincronizzazione e i PDF che scegli di salvare.</p></section></div><aside class="support"><strong>Dove restano i tuoi ricordi?</strong><p>Il diario resta sul dispositivo o nel browser che usi. Prima di cambiare telefono o cancellare i dati, fai un backup e conserva la password. I PDF esportati sono leggibili senza password.</p></aside><nav class="links"><a href="https://letters-for-tomorrow.denise-vollaro1.workers.dev/privacy.html">Informativa sulla privacy</a><a href="https://letters-for-tomorrow.denise-vollaro1.workers.dev/terms.html#italiano">Termini di servizio</a><a href="mailto:dvdigitalstudio.apps@gmail.com">Assistenza</a></nav></main><footer><span>DV DigitalStudio</span><a href="mailto:dvdigitalstudio.apps@gmail.com">dvdigitalstudio.apps@gmail.com</a></footer></div></body></html>
