@@ -78,5 +78,5 @@ stop.onclick=()=>session?requestStop():start();
 document.addEventListener('pointerdown',e=>{if(!session)return;if(e.target.closest('#dictateTool,#dictationBar'))return;if(e.target.closest('#compactTools,#inlineOptions,#editorTop,#sheet,#prevPage,#nextPage,#addPage,#deletePage,#save,#deleteLetter,#backScreen,#vmLetterAudio'))requestStop(true)},true);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)requestStop(true)});
 window.LFTDictation=Object.freeze({active:()=>!!session,stopNow:()=>requestStop(true)});
-new MutationObserver(labels).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});labels();
+let uiLang=document.documentElement.lang;new MutationObserver(()=>{if(uiLang===document.documentElement.lang)return;uiLang=document.documentElement.lang;if(session)requestStop(true);bar.hidden=true;status.textContent='';labels()}).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});labels();
 })();
