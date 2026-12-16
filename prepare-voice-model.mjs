@@ -3,10 +3,10 @@ import {mkdir,readFile,writeFile,copyFile,stat} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('.',import.meta.url));
-const cache=join(root,'.wrangler','voice-model-cache-v1');
-const output=join(root,'.wrangler','public-site','vm-model-v1');
-const revision='5332fcc35e32a33b86612b9a57a89be7906102b1';
-const hf='https://huggingface.co/Xenova/whisper-tiny/resolve/'+revision+'/';
+const cache=join(root,'.wrangler','voice-model-cache-base-v2');
+const output=join(root,'.wrangler','public-site','vm-model-base-v2');
+const revision='fe2c6a2f96fa5e8e931a3fdd87914c3e2a7945ae';
+const hf='https://huggingface.co/Xenova/whisper-base/resolve/'+revision+'/';
 const cdn='https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/';
 const files=['config.json','generation_config.json','tokenizer.json','tokenizer_config.json','preprocessor_config.json','onnx/encoder_model_quantized.onnx','onnx/decoder_model_merged_quantized.onnx'];
 const chunkSize=16*1024*1024;
@@ -20,9 +20,9 @@ async function get(path,url){
 export async function prepareVoiceModel(){
  const manifest={};
  for(const file of files){
-  const bytes=await get(file,hf+file),dest=join(output,'Xenova','whisper-tiny',file);await mkdir(dirname(dest),{recursive:true});
+  const bytes=await get(file,hf+file),dest=join(output,'Xenova','whisper-base',file);await mkdir(dirname(dest),{recursive:true});
   if(bytes.length<=chunkSize)await writeFile(dest,bytes);
-  else{const parts=[];for(let i=0;i<bytes.length;i+=chunkSize){const part=file+'.part'+parts.length;await writeFile(join(output,'Xenova','whisper-tiny',part),bytes.subarray(i,i+chunkSize));parts.push(part)}manifest[file]={size:bytes.length,parts}}
+  else{const parts=[];for(let i=0;i<bytes.length;i+=chunkSize){const part=file+'.part'+parts.length;await writeFile(join(output,'Xenova','whisper-base',part),bytes.subarray(i,i+chunkSize));parts.push(part)}manifest[file]={size:bytes.length,parts}}
  }
  for(const file of ['transformers.web.min.js','ort-wasm-simd-threaded.jsep.mjs','ort-wasm-simd-threaded.jsep.wasm']){
   const bytes=await get('runtime/'+file,cdn+file);const dest=join(output,'runtime',file);await mkdir(dirname(dest),{recursive:true});await writeFile(dest,bytes)
