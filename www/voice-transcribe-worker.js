@@ -1,4 +1,4 @@
-/* Preview: all model/runtime files are served from this origin. Audio never goes into a network request. */
+/* Preview: model and WASM served from this origin; browser-compatible JS module from pinned CDN. PCM stays in the worker. */
 let engine=null, loading=null, failedResource='', manifestPromise=null;
 const rawFetch=self.fetch.bind(self);
 const base=new URL('/vm-model-v1/',self.location.origin);
@@ -26,7 +26,7 @@ self.onmessage=async({data})=>{
   if(!engine){
    self.postMessage({type:'loading'});
    if(!loading)loading=(async()=>{
-    const {pipeline,env}=await import(new URL('runtime/transformers.web.min.js',base).href);
+    const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1');
     env.allowLocalModels=true;env.allowRemoteModels=false;env.localModelPath=base.href;env.useBrowserCache=true;
     if(env.backends?.onnx?.wasm){env.backends.onnx.wasm.numThreads=1;env.backends.onnx.wasm.proxy=false;env.backends.onnx.wasm.wasmPaths=new URL('runtime/',base).href}
     stage='model';self.postMessage({type:'model'});
