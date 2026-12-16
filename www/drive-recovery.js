@@ -111,7 +111,15 @@ async function read(payload){
   render();screen('library');
   if(choice.method==='google'){
    const next=await dialog({title:t('Imposta una nuova password','Set a new password'),description:t('Il ripristino è riuscito. Scegli una password per i prossimi backup su questo dispositivo, oppure annulla e impostala più tardi.','Restore succeeded. Choose a password for future backups on this device, or cancel and set it later.'),repeat:true});
-   if(next&&window.AndroidDrive.rememberPassword(next.password)){drivePassword=next.password;syncLast='';syncKnown={};markDriveDirty(true)}
+   if(next){
+    if(!window.AndroidDrive.rememberPassword(next.password))throw Error(t('Impossibile salvare la password.','Unable to save password.'));
+    drivePassword=next.password;syncLast='';syncKnown={};markDriveDirty(true);
+    if(!enabled()&&confirm(t('Attivare il recupero tramite Google anche per i prossimi backup? L’account Google potrà consentire di recuperarli senza password.','Enable Google account recovery for future backups too? The Google account can allow recovery without the password.'))){
+     try{const vault=await getKey(syncDevice,true);vault.raw.fill(0);localStorage.setItem(flag,'1');label()}catch(err){alert(err.message)}
+    }
+   }else{
+    driveAutomatic=false;syncEnabled=false;localStorage.setItem('lft-drive-auto','0');localStorage.setItem('lft-sync-v2-enabled','0');driveLabel();syncLabel();
+   }
   }
   alert(t('Ripristino completato.','Restore completed.'));
  }catch(err){driveStatus('Ripristino o modifica password non riusciti: '+err.message,'Restore or password change failed: '+err.message);alert(t('Non è stato possibile completare l’operazione. Verifica password e account Google.','Unable to complete operation. Check your password and Google account.'))}
