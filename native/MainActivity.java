@@ -59,6 +59,9 @@ public class MainActivity extends BridgeActivity {
 
  private final int AUTH=501, EXPORT=502;
  private String pendingBackup; private byte[] pendingPdf;
+ private static final int EXPORT_ZIP=692;
+ private java.io.File pendingZip; private java.io.OutputStream zipStream; private boolean zipPicker=false;
+ private synchronized void clearZip(){if(zipStream!=null){try{zipStream.close();}catch(Exception ignored){}zipStream=null;}if(pendingZip!=null){pendingZip.delete();pendingZip=null;}zipPicker=false;}
  private volatile String driveToken; private boolean driveBusy=false;
  private void driveEvent(String type,String value){runOnUiThread(()->getBridge().getWebView().evaluateJavascript("window.driveEvent&&window.driveEvent("+org.json.JSONObject.quote(type)+","+org.json.JSONObject.quote(value)+")",null));}
  private void authorized(com.google.android.gms.auth.api.identity.AuthorizationResult r){driveToken=r.getAccessToken();driveEvent("connected","");}
@@ -248,6 +251,7 @@ public class MainActivity extends BridgeActivity {
   super.onActivityResult(request,result,data);
   if(request==503){try{if(result==RESULT_OK)authorized(com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data));else driveEvent("error","Authorization cancelled");}catch(Exception e){driveEvent("error","Authorization failed");}}
   if(request==504){byte[] pdf=pendingPdf;pendingPdf=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&pdf!=null){try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){if(out==null)throw new java.io.IOException();out.write(pdf);android.widget.Toast.makeText(this,"PDF salvato / PDF saved",1).show();}catch(Exception e){android.widget.Toast.makeText(this,"PDF non salvato / PDF failed",1).show();}}}
+  if(request==EXPORT_ZIP){final java.io.File source; synchronized(this){source=pendingZip;pendingZip=null;zipPicker=false;}if(source!=null){if(result==RESULT_OK&&data!=null&&data.getData()!=null){final android.net.Uri uri=data.getData();new Thread(()->{try(java.io.InputStream in=new java.io.FileInputStream(source);java.io.OutputStream out=getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new java.io.IOException();byte[] buffer=new byte[65536];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);out.flush();runOnUiThread(()->android.widget.Toast.makeText(this,"ZIP salvato / ZIP saved",1).show());}catch(Exception e){runOnUiThread(()->android.widget.Toast.makeText(this,"ZIP non salvato / ZIP failed",1).show());}finally{source.delete();}}).start();}else source.delete();}}
   if(request==EXPORT){
    String payload=pendingBackup;pendingBackup=null;
    if(result==RESULT_OK&&data!=null&&data.getData()!=null&&payload!=null){
@@ -400,6 +404,10 @@ public class MainActivity extends BridgeActivity {
  });}
  }
  public class DiaryPrint {
+ @JavascriptInterface public boolean beginZip(){synchronized(MainActivity.this){if(pendingZip!=null||zipPicker)return false;try{pendingZip=java.io.File.createTempFile("lft-archive-",".zip",getCacheDir());zipStream=new java.io.BufferedOutputStream(new java.io.FileOutputStream(pendingZip));return true;}catch(Exception e){clearZip();return false;}}}
+ @JavascriptInterface public boolean appendZip(String encoded){synchronized(MainActivity.this){if(zipStream==null||encoded.length()>300000)return false;try{zipStream.write(android.util.Base64.decode(encoded,2));return true;}catch(Exception e){clearZip();return false;}}}
+ @JavascriptInterface public void cancelZip(){synchronized(MainActivity.this){if(!zipPicker)clearZip();}}
+ @JavascriptInterface public boolean finishZip(String name){synchronized(MainActivity.this){if(zipStream==null||pendingZip==null)return false;try{zipStream.close();zipStream=null;zipPicker=true;}catch(Exception e){clearZip();return false;}}runOnUiThread(()->{try{android.content.Intent i=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);i.addCategory(android.content.Intent.CATEGORY_OPENABLE);i.setType("application/zip");i.putExtra(android.content.Intent.EXTRA_TITLE,name);startActivityForResult(i,EXPORT_ZIP);}catch(Exception e){clearZip();android.widget.Toast.makeText(MainActivity.this,"ZIP non disponibile / ZIP unavailable",1).show();}});return true;}
  @JavascriptInterface public void exportPdf(String encoded,String name){runOnUiThread(()->{try{if(pendingPdf!=null)return;pendingPdf=android.util.Base64.decode(encoded,2);android.content.Intent i=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);i.addCategory(android.content.Intent.CATEGORY_OPENABLE);i.setType("application/pdf");i.putExtra(android.content.Intent.EXTRA_TITLE,name);startActivityForResult(i,504);}catch(Exception e){pendingPdf=null;android.widget.Toast.makeText(MainActivity.this,"PDF unavailable",1).show();}});}
 
   @JavascriptInterface public void exportBackup(String payload){
