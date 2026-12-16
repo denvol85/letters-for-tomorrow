@@ -3,7 +3,7 @@
 'use strict';
 const t=(it,eng)=>document.documentElement.lang==='en'?eng:it;
 const isPremium=()=>typeof commercialPremium!=='undefined'&&commercialPremium;
-let transcriptionMessages=new Map(), usedTranscripts=[], transcriptWorker=null, cancelTranscription=null, testPremium=false, records=[], folders=[], currentFolder='all', database, busy=false, recorder, stream, timer, started=0, stopTask, urls=[];
+let transcriptLanguages=new Map(), transcriptionMessages=new Map(), usedTranscripts=[], transcriptWorker=null, cancelTranscription=null, testPremium=false, records=[], folders=[], currentFolder='all', database, busy=false, recorder, stream, timer, started=0, stopTask, urls=[];
 const max=5, limitSeconds=120;
 const premium=()=>isPremium()||testPremium;
 const node=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt)n.textContent=txt;if(cls)n.className=cls;return n};
@@ -61,12 +61,12 @@ async function pcmFor(blob){
   if(b.duration>600)throw Error(t('In questa prova trascriviamo audio fino a 10 minuti.','This preview transcribes recordings up to 10 minutes.'));
   const offline=new OfflineAudioContext(1,Math.ceil(b.duration*16000),16000);
   const src=offline.createBufferSource();src.buffer=b;src.connect(offline.destination);src.start();
-  return new Float32Array((await offline.startRendering()).getChannelData(0));
+  const samples=new Float32Array((await offline.startRendering()).getChannelData(0));let peak=0;for(const value of samples)peak=Math.max(peak,Math.abs(value));if(!Number.isFinite(peak)||peak<0.0001)throw Error(t('Audio silenzioso o non decodificato correttamente.','Silent or incorrectly decoded audio.'));return samples;
  }finally{await ctx.close().catch(()=>{})}
 }
 function runTranscription(samples,language,progress){
  return new Promise((resolve,reject)=>{
-  const w=transcriptWorker||(transcriptWorker=new Worker(new URL('voice-transcribe-worker.js?v=5',document.baseURI),{type:'module'}));
+  const w=transcriptWorker||(transcriptWorker=new Worker(new URL('voice-transcribe-worker.js?v=6',document.baseURI),{type:'module'}));
   let finished=false;let timeout;
   function end(error,result,terminate=false){if(finished)return;finished=true;clearTimeout(timeout);cancelTranscription=null;w.onmessage=null;w.onerror=null;if(terminate){w.terminate();transcriptWorker=null}if(error)reject(error);else resolve(result)}
   cancelTranscription=()=>end(Error(t('Trascrizione annullata','Transcription cancelled')),null,true);
@@ -80,7 +80,7 @@ async function transcribe(r,language,progress,button){
  if(busy)return;
  if(!premium()&&!usedTranscripts.includes(r.id)&&usedTranscripts.length>=2){progress.textContent=t('Hai usato le 2 trascrizioni gratuite.','You used the 2 free transcriptions.');return}
  if(r.transcript&&!confirm(t('Sostituire il testo esistente con una nuova trascrizione?','Replace the existing text with a new transcription?')))return;
- if(!confirm(t('La prima trascrizione scarica il motore e il modello linguistico da Internet (decine di MB). Il prototipo elabora la voce sul dispositivo. Usa solo audio di prova. Continuare?','The first transcription downloads the engine and language model (tens of MB). This prototype processes speech on device. Use test audio only. Continue?')))return;
+ if(!confirm(t('La prima trascrizione con Whisper Base scarica il motore e il modello linguistico da Internet (oltre 80 MB complessivi). Il prototipo elabora la voce sul dispositivo. Usa solo audio di prova. Continuare?','The first Whisper Base transcription downloads the engine and language model (over 80 MB total). This prototype processes speech on device. Use test audio only. Continue?')))return;
  busy=true;transcriptionMessages.delete(r.id);let done=false;let pendingCancel=false;let stage=t('Decodifica audio','Audio decoding');
  // Keep this card visible and prevent other mutations while processing.
  for(const el of dialog.querySelectorAll('button,select,input,textarea'))el.disabled=true;
@@ -98,7 +98,7 @@ async function transcribe(r,language,progress,button){
 function transcriptPanel(r){
  const box=node('div',null,'vmTranscript'),heading=node('strong',t('Trascrizione','Transcript')),language=node('select'),editor=node('textarea'),progress=node('p',null,'vmTranscriptStatus');
  for(const [v,label] of [['auto',t('Lingua automatica','Auto language')],['italian','Italiano'],['english','English']]){const o=node('option',label);o.value=v;language.append(o)}
- progress.textContent=transcriptionMessages.get(r.id)||'';progress.setAttribute('role','status');progress.setAttribute('aria-live','polite');language.setAttribute('aria-label',t('Lingua audio','Audio language'));editor.placeholder=t('Testo modificabile, anche manualmente','Editable text, including manual entry');editor.value=r.transcript||'';editor.setAttribute('aria-label',t('Trascrizione','Transcript'));
+ language.value=transcriptLanguages.get(r.id)||t('italian','english');language.onchange=()=>transcriptLanguages.set(r.id,language.value);progress.textContent=transcriptionMessages.get(r.id)||'';progress.setAttribute('role','status');progress.setAttribute('aria-live','polite');language.setAttribute('aria-label',t('Lingua audio','Audio language'));editor.placeholder=t('Testo modificabile, anche manualmente','Editable text, including manual entry');editor.value=r.transcript||'';editor.setAttribute('aria-label',t('Trascrizione','Transcript'));
  const automatic=btn(t('Trascrivi audio','Transcribe audio'),()=>transcribe(r,language.value,progress,automatic));
  const save=btn(t('Salva testo','Save text'),()=>mutate(async()=>{await write('put',{...r,transcript:editor.value.trim()});status.textContent=t('Testo salvato.','Text saved.')}));
  const copy=btn(t('Copia testo','Copy text'),async()=>{try{await navigator.clipboard.writeText(editor.value);progress.textContent=t('Testo copiato.','Text copied.')}catch(e){editor.focus();editor.select();progress.textContent=t('Seleziona e copia il testo.','Select and copy the text.')}});
