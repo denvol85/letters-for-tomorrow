@@ -100,6 +100,36 @@ public class MainActivity extends BridgeActivity {
  if(!ks.containsAlias(alias)){javax.crypto.KeyGenerator g=javax.crypto.KeyGenerator.getInstance("AES","AndroidKeyStore");g.init(new android.security.keystore.KeyGenParameterSpec.Builder(alias,android.security.keystore.KeyProperties.PURPOSE_ENCRYPT|android.security.keystore.KeyProperties.PURPOSE_DECRYPT).setBlockModes("GCM").setEncryptionPaddings("NoPadding").setKeySize(256).build());g.generateKey();}
  return (javax.crypto.SecretKey)ks.getKey(alias,null);
  }
+// Complete encrypted snapshots use separate tags, invisible to legacy backup pruning.
+ private String completeQuery(String tag,String owner){
+  if(!tag.equals("lftCompleteBackup")&&!tag.equals("lftCompleteSync")&&!tag.equals("lftBackup")&&!tag.equals("lftSync"))throw new IllegalArgumentException("Invalid snapshot type");
+  if(owner!=null&&!owner.matches("[A-Za-z0-9_-]{1,100}"))throw new IllegalArgumentException("Invalid device");
+  return "trashed = false and appProperties has { key='"+tag+"' and value='1' }"+(owner==null?"":" and appProperties has { key='device' and value='"+owner+"' }");
+ }
+ private org.json.JSONArray completeList(String tag,String owner)throws Exception{
+  String base="https://www.googleapis.com/drive/v3/files",next=null;org.json.JSONArray all=new org.json.JSONArray();
+  do{org.json.JSONObject result=new org.json.JSONObject(driveRequest(base+"?q="+java.net.URLEncoder.encode(completeQuery(tag,owner),"UTF-8")+"&orderBy=createdTime%20desc&pageSize=100&fields=nextPageToken,files(id,appProperties)"+(next==null?"":"&pageToken="+java.net.URLEncoder.encode(next,"UTF-8")),"GET",null,null));org.json.JSONArray a=result.getJSONArray("files");for(int i=0;i<a.length();i++)all.put(a.getJSONObject(i));next=result.optString("nextPageToken",null);}while(next!=null&&!next.isEmpty());return all;
+ }
+ private String completeDownload(String id)throws Exception{return driveRequest("https://www.googleapis.com/drive/v3/files/"+id+"?alt=media","GET",null,null);}
+ private void completeUpload(String tag,String device,String payload)throws Exception{
+  completeQuery(tag,device);if(payload.length()==0)throw new IllegalArgumentException("Empty snapshot");
+  boolean sync=tag.equals("lftCompleteSync");String folder=driveFolder(sync?"Sync completo":"Backup completo",driveFolder("Letters for Tomorrow",null,"root"),sync?"complete-sync-v1":"complete-backup-v1");
+  String boundary="lft_"+java.util.UUID.randomUUID();String name=(sync?"Sync_complete_":"Backup_complete_")+device+"_"+System.currentTimeMillis()+".json";
+  String meta=new org.json.JSONObject().put("name",name).put("parents",new org.json.JSONArray().put(folder)).put("appProperties",new org.json.JSONObject().put(tag,"1").put("device",device)).toString();
+  String body="--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+meta+"\r\n--"+boundary+"\r\nContent-Type: application/json\r\n\r\n"+payload+"\r\n--"+boundary+"--\r\n";
+  driveRequest("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id","POST",body,"multipart/related; boundary="+boundary);
+  // No automatic deletion of complete backups during this preview.
+ }
+ private void completeEvent(String type,String value){
+  runOnUiThread(()->{
+   driveBusy=false;
+   android.webkit.WebView web=getBridge().getWebView();String token=java.util.UUID.randomUUID().toString();
+   web.evaluateJavascript("window.lftCloudStart&&window.lftCloudStart("+org.json.JSONObject.quote(token)+")",null);
+   for(int i=0;i<value.length();i+=65536){String part=value.substring(i,Math.min(value.length(),i+65536));web.evaluateJavascript("window.lftCloudChunk&&window.lftCloudChunk("+org.json.JSONObject.quote(token)+","+org.json.JSONObject.quote(part)+")",null);}
+   web.evaluateJavascript("window.lftCloudEnd&&window.lftCloudEnd("+org.json.JSONObject.quote(token)+","+org.json.JSONObject.quote(type)+")",null);
+  });
+ }
+
  public class DiaryDrive {
  @JavascriptInterface public boolean rememberPassword(String password){try{javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");c.init(javax.crypto.Cipher.ENCRYPT_MODE,backupKey());String v=android.util.Base64.encodeToString(c.getIV(),2)+":"+android.util.Base64.encodeToString(c.doFinal(password.getBytes(java.nio.charset.StandardCharsets.UTF_8)),2);return getPreferences(MODE_PRIVATE).edit().putString("drivePassword",v).commit();}catch(Exception e){return false;}}
  @JavascriptInterface public String savedPassword(){try{if(protectedDiary()&&!unlocked)return "";String v=getPreferences(MODE_PRIVATE).getString("drivePassword","");if(v.isEmpty())return "";String[] a=v.split(":");javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");c.init(javax.crypto.Cipher.DECRYPT_MODE,backupKey(),new javax.crypto.spec.GCMParameterSpec(128,android.util.Base64.decode(a[0],2)));return new String(c.doFinal(android.util.Base64.decode(a[1],2)),java.nio.charset.StandardCharsets.UTF_8);}catch(Exception e){return "";}}
@@ -108,6 +138,28 @@ public class MainActivity extends BridgeActivity {
 
  @JavascriptInterface public void connect(){runOnUiThread(()->authorizeDrive());}
  @JavascriptInterface public void disconnect(){driveToken=null;driveEvent("disconnected","");}
+ @JavascriptInterface public boolean supportsComplete(){return true;}
+ @JavascriptInterface public void uploadComplete(String device,String payload){runOnUiThread(()->{
+  if(driveBusy||driveToken==null){driveEvent("error","Drive not ready");return;}
+  driveBusy=true;new Thread(()->{try{completeUpload("lftCompleteBackup",device,payload);completeEvent("saved","");}catch(Exception e){completeEvent("error",String.valueOf(e.getMessage()));}}).start();
+ });}
+ @JavascriptInterface public void readComplete(boolean merge){runOnUiThread(()->{
+  if(driveBusy||driveToken==null){driveEvent(merge?"syncError":"error","Drive not ready");return;}
+  driveBusy=true;new Thread(()->{try{org.json.JSONArray files=completeList("lftCompleteBackup",null);if(files.length()==0)files=completeList("lftBackup",null);if(files.length()==0)throw new java.io.IOException("No backup found");completeEvent(merge?"syncRead":"restore",completeDownload(files.getJSONObject(0).getString("id")));}catch(Exception e){completeEvent(merge?"syncError":"error",String.valueOf(e.getMessage()));}}).start();
+ });}
+ @JavascriptInterface public void syncComplete(String device,String payload,String known){runOnUiThread(()->{
+  if(driveBusy||driveToken==null){driveEvent("autoSyncError","Drive not ready");return;}
+  driveBusy=true;new Thread(()->{try{
+   completeQuery("lftCompleteSync",device);org.json.JSONObject previous=new org.json.JSONObject(known),received=new org.json.JSONObject();org.json.JSONArray snapshots=new org.json.JSONArray();
+   java.util.HashSet<String> seen=new java.util.HashSet<>();
+   for(String tag:new String[]{"lftCompleteSync","lftSync"}){
+    org.json.JSONArray files=completeList(tag,null);
+    for(int i=0;i<files.length();i++){org.json.JSONObject f=files.getJSONObject(i);String owner=f.getJSONObject("appProperties").getString("device"),id=f.getString("id");if(owner.equals(device)||!seen.add(owner))continue;received.put(owner,id);if(!id.equals(previous.optString(owner)))snapshots.put(completeDownload(id));}
+   }
+   if(!payload.isEmpty())completeUpload("lftCompleteSync",device,payload);
+   completeEvent("autoSyncResult",new org.json.JSONObject().put("snapshots",snapshots).put("received",received).toString());
+  }catch(Exception e){completeEvent("autoSyncError",String.valueOf(e.getMessage()));}}).start();
+ });}
  @JavascriptInterface public void upload(String payload){runOnUiThread(()->{if(driveBusy||driveToken==null){driveEvent("error","Drive not ready");return;}driveBusy=true;new Thread(()->{try{String boundary="lft_"+java.util.UUID.randomUUID();String folder=backupFolder();String name="Backup_"+new java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm-ss-SSS",java.util.Locale.US).format(new java.util.Date())+".json";String meta=new org.json.JSONObject().put("name",name).put("parents",new org.json.JSONArray().put(folder)).put("appProperties",new org.json.JSONObject().put("lftBackup","1")).toString();String body="--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+meta+"\r\n--"+boundary+"\r\nContent-Type: application/json\r\n\r\n"+payload+"\r\n--"+boundary+"--\r\n";String uploaded=driveRequest("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id","POST",body,"multipart/related; boundary="+boundary);String newest=new org.json.JSONObject(uploaded).getString("id");try{pruneBackups(folder,newest);}catch(Exception cleanup){android.util.Log.w("LettersDrive","Backup retention failed",cleanup);}driveEvent("saved","");}catch(Exception e){driveEvent("error",e.getMessage());}finally{runOnUiThread(()->driveBusy=false);}}).start();});}
  @JavascriptInterface public void uploadPdf(String encoded,String name){runOnUiThread(()->{if(driveBusy||driveToken==null){android.widget.Toast.makeText(MainActivity.this,"Drive not ready / Drive non disponibile",1).show();return;}driveBusy=true;new Thread(()->{java.net.HttpURLConnection c=null;try{String boundary="lft_"+java.util.UUID.randomUUID();String meta=new org.json.JSONObject().put("name",name).put("parents",new org.json.JSONArray().put(pdfFolder())).put("mimeType","application/pdf").toString();c=(java.net.HttpURLConnection)new java.net.URL("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart").openConnection();c.setConnectTimeout(20000);c.setReadTimeout(60000);c.setRequestMethod("POST");c.setRequestProperty("Authorization","Bearer "+driveToken);c.setRequestProperty("Content-Type","multipart/related; boundary="+boundary);c.setDoOutput(true);try(java.io.OutputStream out=c.getOutputStream()){out.write(("--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+meta+"\r\n--"+boundary+"\r\nContent-Type: application/pdf\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));out.write(android.util.Base64.decode(encoded,2));out.write(("\r\n--"+boundary+"--\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));}int status=c.getResponseCode();if(status<200||status>=300)throw new java.io.IOException("HTTP "+status);runOnUiThread(()->android.widget.Toast.makeText(MainActivity.this,"PDF salvato su Drive / PDF saved to Drive",1).show());}catch(Exception e){runOnUiThread(()->android.widget.Toast.makeText(MainActivity.this,"PDF Drive: "+e.getMessage(),1).show());}finally{if(c!=null)c.disconnect();runOnUiThread(()->driveBusy=false);}}).start();});}
  @JavascriptInterface public void syncExchange(String device,String payload){runOnUiThread(()->{if(driveBusy||driveToken==null){driveEvent("autoSyncError","Drive not ready");return;}driveBusy=true;new Thread(()->{String value="",error=null;try{
