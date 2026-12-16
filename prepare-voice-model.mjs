@@ -5,6 +5,8 @@ import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('.',import.meta.url));
 const cache=join(root,'.wrangler','voice-model-cache-base-v2');
 const output=join(root,'.wrangler','public-site','vm-model-base-v2');
+const smallOutput=join(root,'.wrangler','public-site','vm-model-small-v1');
+const smallRevision='2d67713f236afa48a18992566e7647f6ca848e13';
 const revision='fe2c6a2f96fa5e8e931a3fdd87914c3e2a7945ae';
 const hf='https://huggingface.co/Xenova/whisper-base/resolve/'+revision+'/';
 const cdn='https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/';
@@ -28,5 +30,13 @@ export async function prepareVoiceModel(){
   const bytes=await get('runtime/'+file,cdn+file);const dest=join(output,'runtime',file);await mkdir(dirname(dest),{recursive:true});await writeFile(dest,bytes)
  }
  await writeFile(join(output,'manifest.json'),JSON.stringify(manifest));
- console.log('Voice model prepared for preview: local runtime and chunked model.');
+ const smallManifest={};
+ for(const file of files){
+  const bytes=await get('small-'+smallRevision+'/'+file,'https://huggingface.co/Xenova/whisper-small/resolve/'+smallRevision+'/'+file);
+  const dest=join(smallOutput,'Xenova','whisper-small',file);await mkdir(dirname(dest),{recursive:true});
+  if(bytes.length<=chunkSize)await writeFile(dest,bytes);
+  else{const parts=[];for(let i=0;i<bytes.length;i+=chunkSize){const part=file+'.part'+parts.length;await writeFile(join(smallOutput,'Xenova','whisper-small',part),bytes.subarray(i,i+chunkSize));parts.push(part)}smallManifest[file]={size:bytes.length,parts}}
+ }
+ await writeFile(join(smallOutput,'manifest.json'),JSON.stringify(smallManifest));
+ console.log('Voice models prepared: Base and Small, chunked for preview.');
 }
