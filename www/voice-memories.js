@@ -257,7 +257,40 @@ async function restoreVoiceSnapshot(prepared){
   await done;const changed=addAudio.length>0||addFolders.length>0||ids.length!==usedTranscripts.length;if(changed)voiceChanged();return {audio:prepared.audio.length,addedAudio:addAudio.length,addedFolders:addFolders.length,changed};
  }finally{busy=false}
 }
-window.LFTVoiceBackup=Object.freeze({snapshot:voiceSnapshot,validate:validateVoiceSnapshot,restore:restoreVoiceSnapshot,revision:()=>voiceRevision,isBusy:()=>busy||dialog.open});
+window.LFTVoiceBackup=Object.freeze({snapshot:voiceSnapshot,validate:validateVoiceSnapshot,restore:restoreVoiceSnapshot,revision:()=>voiceRevision,isBusy:()=>busy||dialog.open||!!sharedDialog?.open});
+// Android Sharesheet import. The source file is never sent over the network by this workflow.
+let sharedDialog=null,sharedOpening=false;
+if(window.AndroidSharedAudio){
+ const bridge=window.AndroidSharedAudio;
+ const sd=sharedDialog=node('dialog');sd.id='vmSharedAudio';sd.style.cssText='max-width:min(92vw,460px);width:100%;max-height:85dvh;overflow:auto;background:#fffcf6;color:#414b40;border:1px solid #c9c8b9;border-radius:16px;padding:20px;box-sizing:border-box';
+ const heading=node('h2'),description=node('p'),nameLabel=node('label'),nameText=node('span'),name=node('input'),folderLabel=node('label'),folderText=node('span'),folder=node('select'),newFolderButton=btn('',createSharedFolder),player=node('audio'),hint=node('p'),save=btn('',saveShared),cancel=btn('',()=>sd.close());
+ name.type='text';name.maxLength=180;name.style.width='100%';folder.style.width='100%';player.controls=true;player.preload='metadata';player.style.width='100%';hint.setAttribute('role','status');nameLabel.append(nameText,name);folderLabel.append(folderText,folder);sd.append(heading,description,player,nameLabel,folderLabel,newFolderButton,hint,save,cancel);document.body.append(sd);
+ let item=null,blob=null,url='',duration=0,working=false;
+ function labels(){heading.textContent=t('Salva ricordo vocale','Save voice memory');description.textContent=t('Scegli dove conservare l’audio condiviso.','Choose where to keep the shared audio.');nameText.textContent=t('Titolo','Title');folderText.textContent=t('Cartella','Folder');newFolderButton.textContent=t('+ Nuova cartella','+ New folder');save.textContent=t('Salva ricordo','Save memory');cancel.textContent=t('Annulla','Cancel')}
+ function controls(){const limit=!premium()&&(records.length>=max||duration>limitSeconds+.2);save.disabled=working||!blob||!duration||limit;cancel.disabled=working;name.disabled=folder.disabled=newFolderButton.disabled=working||!blob;if(!working&&blob){hint.textContent=records.length>=max&&!premium()?t('Hai raggiunto il limite di 5 ricordi gratuiti.','You reached the limit of 5 free memories.'):limit?t('Limite gratuito: 2 minuti per audio.','Free limit: 2 minutes per audio.'):t('Durata: ','Duration: ')+secondsLabel(duration)}}
+ function cleanup(){if(url)URL.revokeObjectURL(url);url='';player.pause();player.removeAttribute('src');player.load();if(item)bridge.discard(item.id);item=null;blob=null;duration=0;working=false;sharedOpening=false}
+ sd.addEventListener('cancel',e=>{if(working)e.preventDefault()});sd.addEventListener('close',cleanup);
+ async function createSharedFolder(){if(working)return;const value=prompt(t('Nome della nuova cartella','New folder name'))?.trim();if(!value)return;if(!uniqueName(value)){hint.textContent=t('Esiste già una cartella con questo nome.','A folder with this name already exists.');return}working=true;controls();try{const id=uid();await folderWrite('put',{id,name:value});await load();folderOptions(folder,id)}catch(e){hint.textContent=e.message}finally{working=false;controls()}}
+ async function readShared(meta){const parts=[];for(let off=0;off<meta.size;){const n=Math.min(196608,meta.size-off),raw=bridge.read(meta.id,off,n);if(!raw)throw Error(t('Impossibile leggere l’audio condiviso.','Cannot read the shared audio.'));const decoded=atob(raw);if(decoded.length!==n)throw Error('Incomplete audio');const bytes=new Uint8Array(n);for(let i=0;i<n;i++)bytes[i]=decoded.charCodeAt(i);parts.push(bytes);off+=n;if(parts.length%8===0)await new Promise(resolve=>setTimeout(resolve,0))}return new Blob(parts,{type:meta.mime})}
+ async function checkShare(){
+  if(sharedOpening||sd.open||busy||dialog.open||document.hidden||document.querySelector('dialog[open]')||window.LFTDictation?.active()||typeof syncBusy!=='undefined'&&syncBusy||typeof mergeBusy!=='undefined'&&mergeBusy||typeof driveSending!=='undefined'&&driveSending)return;
+  let meta;try{const raw=bridge.pending();if(!raw)return;meta=JSON.parse(raw);if(!meta.id||!Number.isInteger(meta.size)||meta.size<1||meta.size>64*1024*1024||!/^audio\/[a-z0-9.+-]+$/i.test(meta.mime))return}catch{return}
+  sharedOpening=true;item=meta;working=true;labels();hint.textContent=t('Preparazione audio…','Preparing audio…');controls();
+  try{sd.showModal();await load();folderOptions(folder,currentFolder==='all'?'':currentFolder);name.value=String(meta.name||t('Ricordo vocale','Voice memory')).replace(/\.[^.]+$/,'').slice(0,180);blob=await readShared(meta);duration=await getDuration(blob);url=URL.createObjectURL(blob);player.src=url}
+  catch(e){blob=null;duration=0;hint.textContent=t('Importazione non riuscita: ','Import failed: ')+e.message;if(!sd.open)cleanup()}
+  finally{working=false;controls()}
+ }
+ async function saveShared(){if(working||!item||!blob||!duration)return;working=true;controls();hint.textContent=t('Salvataggio…','Saving…');let done=false;try{
+  await load();if(!premium()&&(records.length>=max||duration>limitSeconds+.2))throw Error(t('Limite gratuito raggiunto.','Free limit reached.'));
+  const folderId=folders.some(f=>f.id===folder.value)?folder.value:'',title=name.value.trim()||t('Ricordo vocale','Voice memory')+' '+formatDateTime(Date.now()),id=item.id;
+  const entry={id,folderId,created:Date.now(),title,autoTitle:!name.value.trim(),duration,blob,filename:item.name||('voice-'+id)};
+  await write('put',entry);done=true;await load();currentFolder=folderId;status.textContent=t('Ricordo salvato sul dispositivo.','Memory saved on this device.');sd.close();await show();
+ }catch(e){if(done){sd.close();alert(t('Audio salvato. Riapri i ricordi vocali per ascoltarlo.','Audio saved. Reopen voice memories to listen.'))}else hint.textContent=t('Salvataggio non riuscito: ','Save failed: ')+e.message}finally{working=false;if(sd.open){const message=hint.textContent;controls();hint.textContent=message}}}
+ window.LFTSharedAudioReady=()=>{checkShare().catch(console.warn)};
+ window.LFTSharedAudioBack=()=>{if(!sd.open)return false;if(!working)sd.close();return true};
+ // Cold start and return from device authentication, without storing the original URI in JS.
+ setInterval(()=>{checkShare().catch(console.warn)},1500);checkShare().catch(console.warn);
+}
 async function show(target=null){if(dialog.open||busy)return;letterMode=target;if(target)currentFolder='all';dialog.showModal();dialog.scrollTop=0;busy=true;draw();try{await load()}catch(e){fail(e)}finally{busy=false;draw()}}
 dialog.addEventListener('close',()=>{letterMode=null;if(recorder?.state==='recording')recorder.stop();clearURLs();refreshEditorLinks();refreshDiaryLinks()});
 let lastUILanguage=document.documentElement.lang;new MutationObserver(()=>{if(lastUILanguage===document.documentElement.lang)return;lastUILanguage=document.documentElement.lang;status.textContent='';for(const [id,message] of transcriptionMessages)if(message!=='saved')transcriptionMessages.delete(id);if(!busy)draw();refreshEditorLinks();refreshDiaryLinks()}).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
