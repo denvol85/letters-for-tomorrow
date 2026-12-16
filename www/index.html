@@ -74,7 +74,16 @@ c.onpointerup=c.onpointercancel=e=>{if(e.pointerId!==drawingPointer)return;ctx.b
 async function exportDiary(toDrive=false,asZip=false){if(diaryExportBusy)return;diaryExportBusy=true;$('diaryZip').disabled=true;try{if(!await flushSave())return;normalizeSync(db);let b=JSON.parse(JSON.stringify(db.books[book]||null));if(!b?.letters.length){alert(en?'No letters to export':'Nessuna lettera da esportare');return}if(toDrive&&!window.AndroidDrive?.uploadPdf){alert(en?'Drive PDF unavailable':'PDF su Drive non disponibile');return}if(asZip){if(!window.LFTDiaryZip||!window.LFTVoiceLinks)throw Error(en?'Archive module unavailable. Reload the app.':'Modulo archivio non disponibile. Ricarica l’app.');if(window.AndroidPrint&&!commercialPremium){alert(en?'ZIP export is a Premium feature.':'L’esportazione ZIP è una funzione Premium.');return}if(!confirm(en?'Export an unencrypted diary PDF and its original linked audio files? Anyone with the ZIP can read and listen.':'Esportare il PDF del diario e gli audio originali collegati in uno ZIP non cifrato? Chiunque abbia il file potrà leggere e ascoltare i ricordi.'))return}let chunks=[],offsets=[0],len=0;const add=x=>{chunks.push(x);len+=x.length},obj=(n,x)=>{offsets[n]=len;add(n+' 0 obj\n'+x+'\nendobj\n')};add('%PDF-1.4\n');let ids=[],n=3;
 const linkedByLetter=new Map();if(window.LFTVoiceLinks){normalizeSync(db);for(const l of b.letters)linkedByLetter.set(l,await window.LFTVoiceLinks.forLetter(b.sid,l.sid));if(!asZip&&[...linkedByLetter.values()].some(a=>a.some(r=>r.transcript))&&!confirm(en?'This PDF is not encrypted and includes selected voice transcripts. Continue?':'Questo PDF non è cifrato e contiene le trascrizioni vocali selezionate. Continuare?'))return}
 
-const configuredQRs=[...linkedByLetter.values()].flat().filter(r=>r.qrUrl);const protectedCount=configuredQRs.filter(r=>r.qrProtected).length,plainCount=configuredQRs.length-protectedCount;const includeProtected=protectedCount>0&&confirm(en?'Include all '+protectedCount+' password-protected QR references?':'Includere tutti i '+protectedCount+' riferimenti QR protetti da password?');const includePlain=plainCount>0&&confirm(en?'Also include '+plainCount+' UNPROTECTED QR references? Anyone with cloud link access may listen. Cancel to omit them.':'Includere anche i '+plainCount+' riferimenti QR SENZA PASSWORD? Chiunque abbia accesso al link cloud potrebbe ascoltarli. Premi Annulla per escluderli.');const includeQRs=includeProtected||includePlain;if(includeQRs&&!window.LFTVoiceQR)throw Error(en?'QR module unavailable. Reload the app.':'Modulo QR non disponibile. Ricarica l’app.');
+let includeProtected=false,includePlain=false;
+if(window.AndroidDrive?.supportsVoiceQr?.()&&window.LFTVoiceLinks?.canExportQR?.()&&window.LFTAutoQR&&[...linkedByLetter.values()].some(list=>list.length)){
+ if(driveSending||syncBusy||mergeBusy){alert(en?'Google Drive is busy. Try exporting after the current operation.':'Google Drive è occupato. Riprova dopo l’operazione in corso.');return}
+ const options=await window.LFTAutoQR.prepare(linkedByLetter);if(!options)return;includeProtected=options.protected;includePlain=options.plain;
+}else{
+ const configuredQRs=[...linkedByLetter.values()].flat().filter(r=>r.qrUrl);const protectedCount=configuredQRs.filter(r=>r.qrProtected).length,plainCount=configuredQRs.length-protectedCount;
+ includeProtected=protectedCount>0&&confirm(en?'Include all '+protectedCount+' password-protected QR references?':'Includere tutti i '+protectedCount+' riferimenti QR protetti da password?');
+ includePlain=plainCount>0&&confirm(en?'Also include '+plainCount+' UNPROTECTED QR references? Anyone with cloud link access may listen. Cancel to omit them.':'Includere anche i '+plainCount+' riferimenti QR SENZA PASSWORD? Chiunque abbia accesso al link cloud potrebbe ascoltarli. Premi Annulla per escluderli.');
+}
+const includeQRs=includeProtected||includePlain;if(includeQRs&&!window.LFTVoiceQR)throw Error(en?'QR module unavailable. Reload the app.':'Modulo QR non disponibile. Ricarica l’app.');
 const archivePlan=asZip?window.LFTDiaryZip.plan(linkedByLetter):null;
 // Export the diary cover as the first A4 page, using the same artwork and typography as the diary cover.
 {let cv=document.createElement('canvas');cv.width=1240;cv.height=1754;let g=cv.getContext('2d');let style=b.coverStyle||{};g.fillStyle=b.color||'#a3b18a';g.fillRect(0,0,cv.width,cv.height);
@@ -200,7 +209,7 @@ window.lftCloudChunk=(token,part)=>{if(cloudChunks?.token===token)cloudChunks.pa
 window.lftCloudEnd=(token,type)=>{if(cloudChunks?.token!==token)return;const value=cloudChunks.parts.join('');cloudChunks=null;window.driveEvent(type,value)};
 async function sendDrive(){
  if(!cloudAllowed()||!driveConnected||driveSending||mergeBusy||syncBusy)return;
- if(window.LFTVoiceBackup.isBusy()||!$('editor').hidden){queueDrive(15000);return}
+ if(diaryExportBusy||window.LFTVoiceBackup.isBusy()||!$('editor').hidden){queueDrive(15000);return}
  if(!drivePassword&&!askDrivePassword()){driveFailed=true;driveProgress();driveStatus('Password backup necessaria','Backup password required');return}
  driveSending=true;driveFailed=false;clearTimeout(driveTimer);driveProgress();
  try{if(!await flushSave())throw Error('Local save failed');driveDirty=false;localStorage.setItem("lft-drive-dirty","1");const raw=await completeRaw();window.AndroidDrive.uploadComplete(syncDevice,await encryptComplete(raw,drivePassword))}
@@ -223,7 +232,7 @@ let syncEnabled=localStorage.getItem('lft-complete-cloud-consent')==='1'&&localS
 function syncLabel(message){$('autoSyncToggle').setAttribute('aria-pressed',String(syncEnabled));$('autoSyncToggle').hidden=!completeBridge();$('autoSyncToggle').textContent=(en?'Automatic device sync':'Sincronizzazione automatica');if(message)$('autoSyncStatus').textContent=message}
 let syncLastPending='',syncManual=false,syncRequested=false,syncKnown={},syncJournalPending='',syncVoicePending=0;
 async function autoSync(force=false){
- if((!syncEnabled&&!force)||document.hidden||!$('editor').hidden||!cloudAllowed()||window.LFTVoiceBackup.isBusy())return;
+ if(diaryExportBusy||(!syncEnabled&&!force)||document.hidden||!$('editor').hidden||!cloudAllowed()||window.LFTVoiceBackup.isBusy())return;
  if(!driveConnected){if(force)syncLabel(en?'Connect Drive first':'Collega prima Google Drive');return}
  if(syncBusy||mergeBusy||driveSending){if(force){syncRequested=true;syncLabel(en?'Sync queued…':'Sincronizzazione in attesa…')}return}
  const password=drivePassword||window.AndroidDrive.savedPassword();if(!password){syncLabel(en?'Backup password required':'Password backup necessaria');return}
@@ -304,4 +313,4 @@ window.commerceEvent=(type,value)=>{if(type==='ready')commercialReady=value==='t
 $('premiumBuy').onclick=()=>window.AndroidCommerce?.purchase();$('premiumRestore').onclick=()=>window.AndroidCommerce?.restore();new MutationObserver(commercialUI).observe(document.body,{attributes:true,attributeFilter:['data-screen']});$('settingsLanguage').addEventListener('click',commercialUI);commercialUI();
 if(window.AndroidCommerce)window.AndroidCommerce.restore();
 document.addEventListener('click',e=>{if(e.target.closest('#lang,#settingsLanguage')){refreshCompact();driveLabel();syncLabel();if(driveStatusPair)driveStatus(...driveStatusPair);else if(driveConnected)driveStatus('Google Drive collegato','Google Drive connected');}},false);
-</script><script src="qr-generator.js?v=1"></script><script src="voice-qr.js?v=2"></script><script src="voice-lock.js?v=2"></script><script src="voice-memories.js?v=18"></script><script src="dictation.js?v=3"></script><script src="diary-zip.js?v=3"></script><script src="voice-protected-export.js?v=4"></script><script>syncLabel();if(driveAutomatic&&driveConnected)queueDrive();</script></html>
+</script><script src="qr-generator.js?v=1"></script><script src="voice-qr.js?v=3"></script><script src="voice-lock.js?v=2"></script><script src="voice-memories.js?v=19"></script><script src="dictation.js?v=3"></script><script src="diary-zip.js?v=3"></script><script src="voice-protected-export.js?v=4"></script><script src="voice-auto-qr.js?v=1"></script><script>syncLabel();if(driveAutomatic&&driveConnected)queueDrive();</script></html>
