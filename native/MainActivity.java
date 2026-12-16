@@ -326,9 +326,73 @@ public class MainActivity extends BridgeActivity {
   getBridge().getWebView().addJavascriptInterface(new DiaryLock(), "AndroidLock");
   getBridge().getWebView().addJavascriptInterface(new DiaryDrive(), "AndroidDrive");
   getBridge().getWebView().addJavascriptInterface(new DiaryCommerce(), "AndroidCommerce");
+  getBridge().getWebView().addJavascriptInterface(new DiarySharedAudio(), "AndroidSharedAudio");
   connectBilling();
   if(protectedDiary())getBridge().getWebView().setVisibility(android.view.View.INVISIBLE);
+  receiveSharedAudio(getIntent());
  }
+ // Receive one explicitly shared audio file. Keep a private temporary copy until the user confirms.
+ private static final long SHARE_AUDIO_LIMIT=64L*1024*1024;
+ private final Object shareLock=new Object();
+ private java.io.File sharedAudioFile;
+ private String sharedAudioId,sharedAudioName,sharedAudioMime;
+ private boolean sharedAudioLoading=false,shareDestroyed=false;
+ private void shareToast(String message){runOnUiThread(()->android.widget.Toast.makeText(this,message,android.widget.Toast.LENGTH_LONG).show());}
+ private String sharedMime(String name,String mime){
+  String n=name.toLowerCase(java.util.Locale.ROOT);
+  if(n.endsWith(".opus")||n.endsWith(".ogg")||n.endsWith(".oga"))return "audio/ogg";
+  if(n.endsWith(".m4a")||n.endsWith(".mp4"))return "audio/mp4";
+  if(n.endsWith(".mp3"))return "audio/mpeg";
+  if(n.endsWith(".wav"))return "audio/wav";
+  if(n.endsWith(".webm"))return "audio/webm";
+  if(n.endsWith(".aac"))return "audio/aac";
+  if(n.endsWith(".amr"))return "audio/amr";
+  if(n.endsWith(".flac"))return "audio/flac";
+  if(n.endsWith(".3gp"))return "audio/3gpp";
+  if("application/ogg".equals(mime))return "audio/ogg";
+  return mime!=null&&mime.matches("audio/[A-Za-z0-9.+-]{1,80}")?mime:null;
+ }
+ @SuppressWarnings("deprecation") private void receiveSharedAudio(android.content.Intent intent){
+  if(intent==null||!android.content.Intent.ACTION_SEND.equals(intent.getAction()))return;
+  android.net.Uri uri=null;
+  try{
+   Object extra=intent.getParcelableExtra(android.content.Intent.EXTRA_STREAM);
+   if(extra instanceof android.net.Uri)uri=(android.net.Uri)extra;
+   if(uri==null&&intent.getClipData()!=null&&intent.getClipData().getItemCount()==1)uri=intent.getClipData().getItemAt(0).getUri();
+  }catch(Exception ignored){}
+  // Consume the intent so that rotating or returning to the app does not import it again.
+  setIntent(new android.content.Intent(this,MainActivity.class).setAction(android.content.Intent.ACTION_MAIN));
+  if(uri==null||!"content".equals(uri.getScheme())||uri.getAuthority()==null||uri.getAuthority().startsWith(getPackageName())){shareToast("Audio condiviso non valido / Invalid shared audio");return;}
+  if(checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=android.content.pm.PackageManager.PERMISSION_GRANTED){shareToast("Accesso al file non autorizzato / File access denied");return;}
+  synchronized(shareLock){if(sharedAudioLoading||sharedAudioFile!=null){shareToast("Completa prima l’importazione in corso / Finish the current import first");return;}sharedAudioLoading=true;}
+  final android.net.Uri source=uri;final String hintedMime=intent.getType();
+  new Thread(()->{
+   java.io.File temp=null;
+   try{
+    String name="Audio",mime=getContentResolver().getType(source);
+    try(android.database.Cursor cursor=getContentResolver().query(source,new String[]{android.provider.OpenableColumns.DISPLAY_NAME,android.provider.OpenableColumns.SIZE},null,null,null)){
+     if(cursor!=null&&cursor.moveToFirst()){int ni=cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME),si=cursor.getColumnIndex(android.provider.OpenableColumns.SIZE);if(ni>=0&&!cursor.isNull(ni))name=cursor.getString(ni);if(si>=0&&!cursor.isNull(si)&&cursor.getLong(si)>SHARE_AUDIO_LIMIT)throw new java.io.IOException("Audio exceeds 64 MB");}
+    }
+    name=name.replaceAll("[\\p{Cntrl}/\\\\]","_");if(name.length()>180)name=name.substring(name.length()-180);
+    mime=sharedMime(name,mime==null?hintedMime:mime);if(mime==null)throw new java.io.IOException("Unsupported audio type");
+    temp=java.io.File.createTempFile("lft-shared-",".audio",getCacheDir());
+    try(java.io.InputStream in=getContentResolver().openInputStream(source);java.io.OutputStream out=new java.io.BufferedOutputStream(new java.io.FileOutputStream(temp))){
+     if(in==null)throw new java.io.IOException("Cannot read audio");byte[] bytes=new byte[65536];long total=0;int n;while((n=in.read(bytes))!=-1){total+=n;if(total>SHARE_AUDIO_LIMIT)throw new java.io.IOException("Audio exceeds 64 MB");out.write(bytes,0,n);}if(total==0)throw new java.io.IOException("Empty audio");
+    }
+    synchronized(shareLock){if(shareDestroyed)return;sharedAudioFile=temp;temp=null;sharedAudioId=java.util.UUID.randomUUID().toString();sharedAudioName=name;sharedAudioMime=mime;}
+    runOnUiThread(()->getBridge().getWebView().evaluateJavascript("window.LFTSharedAudioReady&&window.LFTSharedAudioReady()",null));
+   }catch(Exception e){shareToast("Audio non importato (max 64 MB) / Audio not imported (max 64 MB)");}
+   finally{if(temp!=null)temp.delete();synchronized(shareLock){sharedAudioLoading=false;}}
+  },"lft-share-audio").start();
+ }
+ private boolean shareUnlocked(){return !protectedDiary()||unlocked;}
+ public class DiarySharedAudio {
+  @JavascriptInterface public String pending(){synchronized(shareLock){if(!shareUnlocked()||sharedAudioFile==null)return "";try{return new org.json.JSONObject().put("id",sharedAudioId).put("name",sharedAudioName).put("mime",sharedAudioMime).put("size",sharedAudioFile.length()).toString();}catch(Exception e){return "";}}}
+  @JavascriptInterface public String read(String id,long offset,int length){synchronized(shareLock){if(!shareUnlocked()||sharedAudioFile==null||!sharedAudioId.equals(id)||offset<0||length<1||length>196608||offset>sharedAudioFile.length()||length>sharedAudioFile.length()-offset)return "";try(java.io.RandomAccessFile file=new java.io.RandomAccessFile(sharedAudioFile,"r")){byte[] bytes=new byte[length];file.seek(offset);file.readFully(bytes);return android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP);}catch(Exception e){return "";}}}
+  @JavascriptInterface public void discard(String id){synchronized(shareLock){if(sharedAudioFile!=null&&sharedAudioId.equals(id)){sharedAudioFile.delete();sharedAudioFile=null;sharedAudioId=sharedAudioName=sharedAudioMime=null;}}}
+ }
+ @Override public void onNewIntent(android.content.Intent intent){super.onNewIntent(intent);receiveSharedAudio(intent);}
+ @Override public void onDestroy(){synchronized(shareLock){shareDestroyed=true;if(sharedAudioFile!=null){sharedAudioFile.delete();sharedAudioFile=null;}}super.onDestroy();}
  private android.view.View inkOverlay;
  private final android.graphics.Path liveInk=new android.graphics.Path();
  private final android.graphics.Paint livePaint=new android.graphics.Paint(3);
