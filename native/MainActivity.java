@@ -133,7 +133,57 @@ public class MainActivity extends BridgeActivity {
   });
  }
 
+ // Export-only QR copies. Never share original backups or their parent folders.
+ private java.io.File qrTemp; private java.io.OutputStream qrStream; private long qrLength; private String qrName,qrMime,qrRequest;private boolean qrProtected,qrUploading;
+ private static final long QR_MAX=64L*1024*1024+2048;
+ private synchronized void clearQr(){if(qrStream!=null){try{qrStream.close();}catch(Exception ignored){}qrStream=null;}if(qrTemp!=null){qrTemp.delete();qrTemp=null;}qrRequest=null;qrUploading=false;}
+ private void qrEvent(String id,String url,String error){runOnUiThread(()->getBridge().getWebView().evaluateJavascript("window.lftQrUploadResult&&window.lftQrUploadResult("+org.json.JSONObject.quote(id)+","+org.json.JSONObject.quote(url)+","+org.json.JSONObject.quote(error)+")",null));}
+ private String qrUploadBytes(java.io.File file,String name,String mime,String folder)throws Exception{
+  String boundary="lft_"+java.util.UUID.randomUUID();
+  String meta=new org.json.JSONObject().put("name",name).put("mimeType",mime).put("parents",new org.json.JSONArray().put(folder)).put("appProperties",new org.json.JSONObject().put("lftQrCopy","1")).toString();
+  byte[] head=("--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+meta+"\r\n--"+boundary+"\r\nContent-Type: "+mime+"\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+  byte[] tail=("\r\n--"+boundary+"--\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+  java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id").openConnection();
+  try{c.setConnectTimeout(20000);c.setReadTimeout(120000);c.setRequestMethod("POST");c.setRequestProperty("Authorization","Bearer "+driveToken);c.setRequestProperty("Content-Type","multipart/related; boundary="+boundary);c.setDoOutput(true);c.setFixedLengthStreamingMode(head.length+file.length()+tail.length);
+   try(java.io.OutputStream out=c.getOutputStream();java.io.InputStream in=new java.io.FileInputStream(file)){out.write(head);byte[] bytes=new byte[65536];int n;while((n=in.read(bytes))!=-1)out.write(bytes,0,n);out.write(tail);}
+   int status=c.getResponseCode();if(status<200||status>=300)throw new java.io.IOException("Drive HTTP "+status);
+   try(java.io.InputStream in=c.getInputStream();java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] bytes=new byte[8192];int n;while((n=in.read(bytes))!=-1)out.write(bytes,0,n);return new org.json.JSONObject(out.toString("UTF-8")).getString("id");}
+  }finally{c.disconnect();}
+ }
+ private String qrUpload(java.io.File file,String name,String mime,boolean protect)throws Exception{
+  if(protect){byte[] prefix=new byte[9];try(java.io.DataInputStream in=new java.io.DataInputStream(new java.io.FileInputStream(file))){in.readFully(prefix);}String magic=new String(prefix,java.nio.charset.StandardCharsets.US_ASCII);if(!magic.equals("LFTVOICE1")&&!magic.equals("LFTVOICE2"))throw new java.io.IOException("Expected encrypted voice file");}
+  String folder=driveFolder("Ricordi vocali QR",driveFolder("Letters for Tomorrow",null,"root"),"qrCopies");
+  String id=null,base="https://www.googleapis.com/drive/v3/files/";
+  try{
+   try{id=qrUploadBytes(file,name,mime,folder);}catch(java.io.IOException e){if(!"Drive HTTP 401".equals(e.getMessage()))throw e;freshDriveToken(true);id=qrUploadBytes(file,name,mime,folder);}
+   if(!id.matches("[A-Za-z0-9_-]+"))throw new java.io.IOException("Invalid Drive file ID");
+   driveRequest(base+id+"/permissions","POST",new org.json.JSONObject().put("type","anyone").put("role","reader").put("allowFileDiscovery",false).toString(),"application/json");
+   org.json.JSONObject result=new org.json.JSONObject(driveRequest(base+id+"?fields=id,webViewLink,resourceKey","GET",null,null));
+   String link=result.optString("webViewLink","");if(link.isEmpty()){link="https://drive.google.com/file/d/"+id+"/view";String key=result.optString("resourceKey","");if(!key.isEmpty())link+="?resourcekey="+java.net.URLEncoder.encode(key,"UTF-8");}
+   return link;
+  }catch(Exception e){if(id!=null&&id.matches("[A-Za-z0-9_-]+"))try{driveRequest(base+id,"DELETE",null,null);}catch(Exception ignored){}throw e;}
+ }
  public class DiaryDrive {
+ @JavascriptInterface public boolean supportsVoiceQr(){return true;}
+ @JavascriptInterface public boolean beginVoiceQr(String request,String name,String mime,long size,boolean protect){synchronized(MainActivity.this){
+  if(qrTemp!=null||qrUploading||driveToken==null||!shareUnlocked()||!request.matches("[A-Za-z0-9_-]{1,80}")||size<1||size>QR_MAX)return false;
+  if(protect){if(!mime.equals("application/octet-stream")||!name.endsWith(".lftaudio"))return false;}else if(!mime.matches("audio/[A-Za-z0-9.+-]{1,80}"))return false;
+  try{qrTemp=java.io.File.createTempFile("lft-qr-",".tmp",getCacheDir());qrStream=new java.io.BufferedOutputStream(new java.io.FileOutputStream(qrTemp));qrRequest=request;qrName=name.replaceAll("[\\p{Cntrl}/\\\\]","_");if(qrName.length()>180)qrName=qrName.substring(qrName.length()-180);qrMime=mime;qrLength=size;qrProtected=protect;return true;}catch(Exception e){clearQr();return false;}
+ }}
+ @JavascriptInterface public boolean appendVoiceQr(String id,String encoded){synchronized(MainActivity.this){
+  if(qrStream==null||!id.equals(qrRequest)||encoded.length()>300000)return false;
+  try{qrStream.write(android.util.Base64.decode(encoded,android.util.Base64.NO_WRAP));qrStream.flush();if(qrTemp.length()>qrLength){clearQr();return false;}return true;}catch(Exception e){clearQr();return false;}
+ }}
+ @JavascriptInterface public void cancelVoiceQr(String id){synchronized(MainActivity.this){if(!qrUploading&&id.equals(qrRequest))clearQr();}}
+ @JavascriptInterface public boolean finishVoiceQr(String id){synchronized(MainActivity.this){
+  if(qrStream==null||!id.equals(qrRequest))return false;
+  try{qrStream.close();qrStream=null;if(qrTemp.length()!=qrLength){clearQr();return false;}qrUploading=true;}catch(Exception e){clearQr();return false;}
+ }
+ runOnUiThread(()->{
+  if(driveBusy||driveToken==null||!shareUnlocked()){clearQr();qrEvent(id,"","Drive not ready");return;}
+  driveBusy=true;new Thread(()->{String url="",error="";try{url=qrUpload(qrTemp,qrName,qrMime,qrProtected);}catch(Exception e){error=String.valueOf(e.getMessage());}finally{clearQr();final String result=url,message=error;runOnUiThread(()->{driveBusy=false;qrEvent(id,result,message);});}},"lft-qr-upload").start();
+ });return true;}
+
  @JavascriptInterface public boolean rememberPassword(String password){try{javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");c.init(javax.crypto.Cipher.ENCRYPT_MODE,backupKey());String v=android.util.Base64.encodeToString(c.getIV(),2)+":"+android.util.Base64.encodeToString(c.doFinal(password.getBytes(java.nio.charset.StandardCharsets.UTF_8)),2);return getPreferences(MODE_PRIVATE).edit().putString("drivePassword",v).commit();}catch(Exception e){return false;}}
  @JavascriptInterface public String savedPassword(){try{if(protectedDiary()&&!unlocked)return "";String v=getPreferences(MODE_PRIVATE).getString("drivePassword","");if(v.isEmpty())return "";String[] a=v.split(":");javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");c.init(javax.crypto.Cipher.DECRYPT_MODE,backupKey(),new javax.crypto.spec.GCMParameterSpec(128,android.util.Base64.decode(a[0],2)));return new String(c.doFinal(android.util.Base64.decode(a[1],2)),java.nio.charset.StandardCharsets.UTF_8);}catch(Exception e){return "";}}
  @JavascriptInterface public void forgetPassword(){getPreferences(MODE_PRIVATE).edit().remove("drivePassword").apply();}
