@@ -3,7 +3,7 @@
 'use strict';
 const t=(it,eng)=>document.documentElement.lang==='en'?eng:it;
 const isPremium=()=>typeof commercialPremium!=='undefined'&&commercialPremium;
-let usedTranscripts=[], transcriptWorker=null, cancelTranscription=null, testPremium=false, records=[], folders=[], currentFolder='all', database, busy=false, recorder, stream, timer, started=0, stopTask, urls=[];
+let transcriptionMessages=new Map(), usedTranscripts=[], transcriptWorker=null, cancelTranscription=null, testPremium=false, records=[], folders=[], currentFolder='all', database, busy=false, recorder, stream, timer, started=0, stopTask, urls=[];
 const max=5, limitSeconds=120;
 const premium=()=>isPremium()||testPremium;
 const node=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt)n.textContent=txt;if(cls)n.className=cls;return n};
@@ -66,12 +66,12 @@ async function pcmFor(blob){
 }
 function runTranscription(samples,language,progress){
  return new Promise((resolve,reject)=>{
-  const w=transcriptWorker||(transcriptWorker=new Worker(new URL('voice-transcribe-worker.js',document.baseURI),{type:'module'}));
+  const w=transcriptWorker||(transcriptWorker=new Worker(new URL('voice-transcribe-worker.js?v=2',document.baseURI),{type:'module'}));
   let finished=false;let timeout;
   function end(error,result,terminate=false){if(finished)return;finished=true;clearTimeout(timeout);cancelTranscription=null;w.onmessage=null;w.onerror=null;if(terminate){w.terminate();transcriptWorker=null}if(error)reject(error);else resolve(result)}
   cancelTranscription=()=>end(Error(t('Trascrizione annullata','Transcription cancelled')),null,true);
   timeout=setTimeout(()=>end(Error(t('Tempo esaurito. Riprova con un audio breve.','Timed out. Try a short recording.')),null,true),600000);
-  w.onmessage=({data})=>{if(data.type==='loading')progress(t('Preparazione modello…','Preparing model…'));else if(data.type==='progress')progress(t('Download componente: ','Downloading component: ')+data.percent+'%');else if(data.type==='working')progress(t('Trascrizione in corso sul dispositivo…','Transcribing on device…'));else if(data.type==='done')end(null,data.text);else if(data.type==='error')end(Error(data.message),null,true)};
+  w.onmessage=({data})=>{if(data.type==='loading')progress(t('Preparazione modello…','Preparing model…'));else if(data.type==='model')progress(t('Caricamento modello linguistico…','Loading language model…'));else if(data.type==='progress')progress(t('Download componente: ','Downloading component: ')+data.percent+'%');else if(data.type==='working')progress(t('Trascrizione in corso sul dispositivo…','Transcribing on device…'));else if(data.type==='done')end(null,data.text);else if(data.type==='error')end(Error(data.message),null,true)};
   w.onerror=e=>end(Error(e.message||t('Motore non disponibile','Engine unavailable')),null,true);
   try{w.postMessage({type:'transcribe',samples,language},[samples.buffer])}catch(e){end(e,null,true)}
  })
@@ -81,7 +81,7 @@ async function transcribe(r,language,progress,button){
  if(!premium()&&!usedTranscripts.includes(r.id)&&usedTranscripts.length>=2){progress.textContent=t('Hai usato le 2 trascrizioni gratuite.','You used the 2 free transcriptions.');return}
  if(r.transcript&&!confirm(t('Sostituire il testo esistente con una nuova trascrizione?','Replace the existing text with a new transcription?')))return;
  if(!confirm(t('La prima trascrizione scarica il motore e il modello linguistico da Internet (decine di MB). Il prototipo elabora la voce sul dispositivo. Usa solo audio di prova. Continuare?','The first transcription downloads the engine and language model (tens of MB). This prototype processes speech on device. Use test audio only. Continue?')))return;
- busy=true;let done=false;let pendingCancel=false;
+ busy=true;transcriptionMessages.delete(r.id);let done=false;let pendingCancel=false;let stage=t('Decodifica audio','Audio decoding');
  // Keep this card visible and prevent other mutations while processing.
  for(const el of dialog.querySelectorAll('button,select,input,textarea'))el.disabled=true;
  button.disabled=false;button.textContent=t('Annulla','Cancel');const old=button.onclick;
@@ -89,16 +89,16 @@ async function transcribe(r,language,progress,button){
  try{
   progress.textContent=t('Preparazione audio…','Preparing audio…');
   const samples=await pcmFor(r.blob);if(pendingCancel)throw Error(t('Trascrizione annullata','Transcription cancelled'));
-  const text=await runTranscription(samples,language,msg=>progress.textContent=msg);
+  stage=t('Motore Whisper','Whisper engine');const text=await runTranscription(samples,language,msg=>progress.textContent=msg);
   if(!text.trim())throw Error(t('Nessun testo riconosciuto.','No speech recognized.'));
-  await saveAutomaticTranscript(r,text);await load();done=true;status.textContent=t('Trascrizione salvata. Controlla il testo.','Transcript saved. Please review the text.');
- }catch(e){status.textContent=t('Trascrizione non completata: ','Transcription not completed: ')+(e?.message||String(e))}
+  stage=t('Salvataggio','Saving');await saveAutomaticTranscript(r,text);await load();done=true;transcriptionMessages.set(r.id,t('Trascrizione salvata. Controlla il testo.','Transcript saved. Please review the text.'));status.textContent=t('Trascrizione salvata. Controlla il testo.','Transcript saved. Please review the text.');
+ }catch(e){const message=t('Trascrizione non completata — ','Transcription not completed — ')+stage+': '+(e?.message||String(e));transcriptionMessages.set(r.id,message);status.textContent=message}
  finally{busy=false;button.onclick=old;for(const el of dialog.querySelectorAll('button,select,input,textarea'))el.disabled=false;draw()}
 }
 function transcriptPanel(r){
  const box=node('div',null,'vmTranscript'),heading=node('strong',t('Trascrizione','Transcript')),language=node('select'),editor=node('textarea'),progress=node('p',null,'vmTranscriptStatus');
  for(const [v,label] of [['auto',t('Lingua automatica','Auto language')],['italian','Italiano'],['english','English']]){const o=node('option',label);o.value=v;language.append(o)}
- language.setAttribute('aria-label',t('Lingua audio','Audio language'));editor.placeholder=t('Testo modificabile, anche manualmente','Editable text, including manual entry');editor.value=r.transcript||'';editor.setAttribute('aria-label',t('Trascrizione','Transcript'));
+ progress.textContent=transcriptionMessages.get(r.id)||'';progress.setAttribute('role','status');progress.setAttribute('aria-live','polite');language.setAttribute('aria-label',t('Lingua audio','Audio language'));editor.placeholder=t('Testo modificabile, anche manualmente','Editable text, including manual entry');editor.value=r.transcript||'';editor.setAttribute('aria-label',t('Trascrizione','Transcript'));
  const automatic=btn(t('Trascrivi audio','Transcribe audio'),()=>transcribe(r,language.value,progress,automatic));
  const save=btn(t('Salva testo','Save text'),()=>mutate(async()=>{await write('put',{...r,transcript:editor.value.trim()});status.textContent=t('Testo salvato.','Text saved.')}));
  const copy=btn(t('Copia testo','Copy text'),async()=>{try{await navigator.clipboard.writeText(editor.value);progress.textContent=t('Testo copiato.','Text copied.')}catch(e){editor.focus();editor.select();progress.textContent=t('Seleziona e copia il testo.','Select and copy the text.')}});
