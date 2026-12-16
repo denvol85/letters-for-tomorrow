@@ -150,10 +150,6 @@
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 16 4M5 4h11v11"/></svg>
           </a>
           <p>Conferma l’iscrizione su Google Gruppi e torna qui. Se la richiesta è in attesa, aspetta l’approvazione prima di continuare.</p>
-          <div class="download-tip" role="note">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-            <span>Ti consigliamo di aspettare <strong>circa 5 minuti</strong> dall’iscrizione al gruppo prima di scaricare l’app. Se compare «Elemento non trovato», riprova più tardi senza uscire dal test.</span>
-          </div>
         </li>
         <li>
           <a class="button" href="https://play.google.com/apps/testing/com.lettersfortomorrow.app">
@@ -161,14 +157,18 @@
             2. Accedi al test su Google Play
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 16 4M5 4h11v11"/></svg>
           </a>
-          <p>Tocca <strong>Diventa un tester</strong> se richiesto, poi apri Google Play e installa l’app.</p>
+          <p>Nella pagina che si apre, tocca <strong>Diventa un tester</strong> (<span lang="en">Become a tester</span>) se richiesto.</p>
+          <div class="download-tip" role="note">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <span>Quando compare «<span lang="en">You are a tester</span>» (Sei un tester), ti consigliamo di aspettare <strong>circa 5 minuti</strong> prima di toccare il link per scaricare l’app su Google Play. Se vedi «Elemento non trovato», riprova più tardi senza uscire dal test.</span>
+          </div>
         </li>
       </ol>
       <details>
         <summary>Non riesci ad accedere?</summary>
         <p>Se arrivi da Facebook, apri questa pagina in Chrome. Controlla che l’account selezionato in Chrome sia quello del Play Store.</p>
         <p>Se fai già parte del gruppo, vai al punto 2. Se leggi «Annulla richiesta», la tua richiesta è già stata inviata. Lasciala attiva.</p>
-        <p>Se fai parte del gruppo ma non vedi l’app sul Play Store, <a href="https://play.google.com/apps/testing/com.lettersfortomorrow.app" target="_blank" rel="noopener noreferrer">accedi al test sul Web</a>. Tocca <strong>Diventa un tester</strong> (<span lang="en">Become a tester</span>) se richiesto, poi segui il link a Google Play.</p>
+        <p>Se fai parte del gruppo ma non vedi l’app sul Play Store, <a href="https://play.google.com/apps/testing/com.lettersfortomorrow.app" target="_blank" rel="noopener noreferrer">accedi al test sul Web</a>. Se vedi già «<span lang="en">You are a tester</span>», hai già aderito. Lascia attiva la partecipazione e riprova il download più tardi.</p>
       </details>
       <p class="feedback"><a href="mailto:dvdigitalstudio.apps@gmail.com?subject=Test%20Letters%20for%20Tomorrow">Raccontaci come è andata</a> o segnalaci un problema. Per le prove usa testi e foto di esempio.</p>
     </section>
@@ -178,7 +178,7 @@
     <a href="/privacy">Privacy</a>
   </footer>
 <script>
-const english={".label":"Android · Italy · 18+","h1":"Try the app <em>before everyone else</em>",".intro p":"Write a letter by hand, add a photo and create your own diary. Joining is free. Please stay in the test for <strong>14 consecutive days</strong> and try the app several times.","#how":"How to participate",".steps > p:first-of-type":"On your Android phone or tablet, use <strong>the same Google account</strong> for the group and the Play Store.","li:nth-child(1) p":"Confirm your membership in Google Groups, then return here. If your request is pending, wait for approval before continuing.",".download-tip span":"We recommend waiting <strong>about 5 minutes</strong> after joining the group before downloading the app. If you see “Item not found”, try again later without leaving the test.","li:nth-child(2) p":"Tap <strong>Become a tester</strong> if prompted, then open Google Play and install the app.","details summary":"Having trouble getting access?","details p:nth-of-type(1)":"If you came from Facebook, open this page in Chrome. Check that the Google account selected in Chrome is the same one you use in the Play Store.","details p:nth-of-type(2)":"If you are already in the group, go to step 2. If you see “Cancel request”, your request has already been submitted. Leave it pending.","details p:nth-of-type(3)":"If you are in the group but cannot find the app in the Play Store, <a href=\"https://play.google.com/apps/testing/com.lettersfortomorrow.app\" target=\"_blank\" rel=\"noopener noreferrer\">join the test on the web</a>. Tap <strong>Become a tester</strong> if prompted, then follow the Google Play link.",".feedback":"<a href=\"mailto:dvdigitalstudio.apps@gmail.com?subject=Test%20Letters%20for%20Tomorrow\">Tell us how it went</a> or report a problem. Please use sample text and photos when testing.","#discover":"Discover the app"};
+const english={".label":"Android · Italy · 18+","h1":"Try the app <em>before everyone else</em>",".intro p":"Write a letter by hand, add a photo and create your own diary. Joining is free. Please stay in the test for <strong>14 consecutive days</strong> and try the app several times.","#how":"How to participate",".steps > p:first-of-type":"On your Android phone or tablet, use <strong>the same Google account</strong> for the group and the Play Store.","li:nth-child(1) p":"Confirm your membership in Google Groups, then return here. If your request is pending, wait for approval before continuing.",".download-tip span":"Once you see “You are a tester”, we recommend waiting <strong>about 5 minutes</strong> before tapping “download it on Google Play”. If you see “Item not found”, try again later without leaving the test.","li:nth-child(2) p":"On the next page, tap <strong>Become a tester</strong> if prompted.","details summary":"Having trouble getting access?","details p:nth-of-type(1)":"If you came from Facebook, open this page in Chrome. Check that the Google account selected in Chrome is the same one you use in the Play Store.","details p:nth-of-type(2)":"If you are already in the group, go to step 2. If you see “Cancel request”, your request has already been submitted. Leave it pending.","details p:nth-of-type(3)":"If you are in the group but cannot find the app in the Play Store, <a href=\"https://play.google.com/apps/testing/com.lettersfortomorrow.app\" target=\"_blank\" rel=\"noopener noreferrer\">join the test on the web</a>. If you see “You are a tester”, you’ve already joined. Stay in the test and try the download again later.",".feedback":"<a href=\"mailto:dvdigitalstudio.apps@gmail.com?subject=Test%20Letters%20for%20Tomorrow\">Tell us how it went</a> or report a problem. Please use sample text and photos when testing.","#discover":"Discover the app"};
 const originals=Object.fromEntries(Object.keys(english).map(k=>[k,document.querySelector(k).innerHTML]));
 const titleIT=document.title, descIT=document.querySelector('meta[name="description"]').content;
 const buttons=[...document.querySelectorAll('li .button')];
