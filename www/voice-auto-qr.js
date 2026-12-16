@@ -82,7 +82,7 @@ async function prepare(linked){
     progress.textContent=t('Caricamento ricordo ','Uploading memory ')+(++i)+' / '+records.size;
     const cloud=window.LFTVoiceQR.clean(await upload(r,chosen==='protected',pw.value));
     if(!cloud)throw Error(t('Link Drive non valido.','Invalid Drive link.'));
-    const url=chosen==='protected'?window.LFTVoiceQR.protectedURL(cloud):cloud;
+    const url=chosen==='protected'?window.LFTVoiceQR.protectedURL(cloud,true):cloud;
     window.LFTVoiceQR.make(url);urls.set(r.id,url);
    }
    for(const list of linked.values())for(const r of list){r.qrUrl=urls.get(r.id);r.qrProtected=chosen==='protected'}
