@@ -55,3 +55,7 @@ for (const filename of ['tester.html', 'tester-share.png']) {
     copyFileSync(page, new URL(filename, assets));
   }
 }
+
+// Model files are generated only on this experimental branch.
+const {prepareVoiceModel}=await import('./prepare-voice-model.mjs');
+await prepareVoiceModel();
