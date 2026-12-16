@@ -109,6 +109,56 @@ function transcriptPanel(r){
  box.append(heading,quota,language,model,automatic,progress,editor,save,copy);if(r.transcriptModel)box.append(node('small',t('Ultimo modello: ','Last model: ')+r.transcriptModel));if(r.previousTranscript){const prev=node('details'),summary=node('summary',t('Confronta con il testo precedente','Compare with previous text')),body=node('p',r.previousTranscript);body.style.whiteSpace='pre-wrap';prev.append(summary,node('small',r.previousTranscriptModel||''),body,btn(t('Ripristina testo precedente','Restore previous text'),()=>{editor.value=r.previousTranscript;editor.focus()}));box.append(prev)}return box
 }
 function draw(){h.textContent=t('Ricordi vocali','Voice Memories');sub.textContent=t('Alcuni ricordi meritano di essere ascoltati.','Some memories are meant to be heard.');open.textContent=t('Apri ricordi vocali','Open voice memories');title.textContent=h.textContent;close.textContent='×';close.setAttribute('aria-label',t('Chiudi','Close'));imp.textContent=t('Importa audio','Import audio');notice.textContent=t('PROTOTIPO: usa solo audio di prova. Salvataggio locale separato; non incluso ancora nel backup cifrato. QR, allegati alle lettere e cloud non sono ancora attivi.','PROTOTYPE: use test recordings only. Separate local storage; not yet in encrypted backup. QR, letter attachments and cloud are not active yet.');testLabel.lastChild.textContent=t('Simula Premium (solo prova, nessun acquisto)','Simulate Premium (test only, no purchase)');test.disabled=busy;count.textContent=premium()?t('Premium: audio illimitati','Premium: unlimited audio'):records.length+' / '+max+' '+t('ricordi gratuiti','free voice memories');rec.disabled=busy&&!recorder;imp.disabled=busy;rec.textContent=recorder?t('Ferma registrazione','Stop recording'):t('● Registra','● Record');clearURLs();list.replaceChildren();if(!dialog.open)return;drawFolders();const visible=records.filter(r=>currentFolder==='all'||folderOf(r)===currentFolder);if(!visible.length)list.append(node('p',t('Nessun ricordo in questa cartella.','No memories in this folder.')));for(const r of visible){const a=node('article'),label=node('strong',r.title),meta=node('small',new Date(r.created).toLocaleDateString()+' · '+secondsLabel(r.duration)),audio=node('audio');audio.controls=true;audio.preload='none';const url=URL.createObjectURL(r.blob);urls.push(url);audio.src=url;const rename=btn(t('Rinomina','Rename'),async()=>{const n=prompt(t('Titolo','Title'),r.title);if(n?.trim()){try{await write('put',{...r,title:n.trim()});await load();draw()}catch(e){fail(e)}}});const download=btn(t('Esporta audio','Export audio'),()=>{const link=node('a');link.href=url;link.download=r.filename;document.body.append(link);link.click();link.remove()});const del=btn(t('Elimina','Delete'),async()=>{if(confirm(t('Eliminare questo audio di prova?','Delete this test audio?'))){try{await write('delete',r.id);await load();draw()}catch(e){fail(e)}}});const moveLabel=node('label',t('Sposta in cartella','Move to folder'),'vmMoveLabel'),move=node('select');folderOptions(move,folderOf(r));move.disabled=busy;move.onchange=()=>{const folderId=move.value;mutate(async()=>{await write('put',{...r,folderId});status.textContent=t('Ricordo spostato.','Memory moved.')})};moveLabel.append(move);rename.disabled=del.disabled=busy;a.append(label,meta,audio,transcriptPanel(r),moveLabel,rename,download,del);list.append(a)}}
+// Encrypted backup interface: binary audio is encoded only inside the encrypted payload.
+function bytes64(bytes){let chunks=[];for(let i=0;i<bytes.length;i+=24576)chunks.push(btoa(String.fromCharCode(...bytes.subarray(i,i+24576))));return chunks.join('')}
+function from64(text){if(typeof text!=='string'||text.length%4!==0||!/^[A-Za-z0-9+/]*={0,2}$/.test(text))throw Error('Invalid audio encoding');const raw=atob(text),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);return bytes}
+async function voiceSnapshot(){
+ if(busy)throw Error(t('Completa prima l’operazione audio in corso.','Finish the current audio operation first.'));
+ await dbReady;const tx=database.transaction(['audio','folders','prefs']);const [a,f,p]=await Promise.all([reqResult(tx.objectStore('audio').getAll()),reqResult(tx.objectStore('folders').getAll()),reqResult(tx.objectStore('prefs').get('transcription'))]);
+ const audio=[];for(const entry of a){const {blob,...meta}=entry;if(!(blob instanceof Blob)||!blob.size)throw Error('Invalid stored audio');audio.push({...meta,mime:blob.type,base64:bytes64(new Uint8Array(await blob.arrayBuffer()))})}
+ return {version:1,folders:f,audio,usedTranscripts:p?.ids||[]};
+}
+function validId(x){return typeof x==='string'&&x.length>0&&x.length<=512}
+function validateVoiceSnapshot(x){
+ if(!x||x.version!==1||!Array.isArray(x.folders)||!Array.isArray(x.audio)||!Array.isArray(x.usedTranscripts)||!x.usedTranscripts.every(validId))throw Error('Invalid voice backup');
+ const folderIds=new Set(),audioIds=new Set();
+ const f=x.folders.map(a=>{if(!a||!validId(a.id)||typeof a.name!=='string'||!a.name.trim()||folderIds.has(a.id)||a.id==='all')throw Error('Invalid voice folder');folderIds.add(a.id);return {id:a.id,name:a.name}});
+ const a=x.audio.map(a=>{if(!a||!validId(a.id)||audioIds.has(a.id)||typeof a.title!=='string'||typeof a.filename!=='string'||!Number.isFinite(a.created)||!Number.isFinite(a.duration)||a.duration<0||typeof a.mime!=='string'||(a.folderId!==undefined&&typeof a.folderId!=='string'))throw Error('Invalid voice recording');audioIds.add(a.id);for(const field of ['transcript','previousTranscript','transcriptModel','previousTranscriptModel'])if(a[field]!==undefined&&typeof a[field]!=='string')throw Error('Invalid transcript metadata');const {base64,mime, ...meta}=a;const bytes=from64(base64);if(!bytes.length)throw Error('Empty voice recording');return {...meta,folderId:folderIds.has(a.folderId)?a.folderId:'',blob:new Blob([bytes],{type:mime})}});
+ return {folders:f,audio:a,usedTranscripts:x.usedTranscripts};
+}
+async function digest(blob){const hash=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());return Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')}
+function stableMeta(a){const {blob,...meta}=a;return JSON.stringify(Object.fromEntries(Object.keys(meta).sort().map(k=>[k,meta[k]])))}
+async function restoreVoiceSnapshot(prepared){
+ if(busy)throw Error(t('Completa prima l’operazione audio in corso.','Finish the current audio operation first.'));
+ busy=true;
+ try{
+  await load();
+  const existingFolders=new Map(folders.map(f=>[f.id,f])),folderMap=new Map(),addFolders=[];
+  for(const f of prepared.folders){
+   let id=f.id;const local=existingFolders.get(id);
+   if(local&&local.name!==f.name){const suffix=(await digest(new Blob([f.name]))).slice(0,20);id=f.id+'-import-'+suffix;let n=1;while(existingFolders.has(id)&&existingFolders.get(id).name!==f.name)id=f.id+'-import-'+suffix+'-'+n++}
+   folderMap.set(f.id,id);
+   if(!existingFolders.has(id)){const value={...f,id};existingFolders.set(id,value);addFolders.push(value)}
+  }
+  const existingAudio=new Map(records.map(a=>[a.id,a])),addAudio=[],audioMap=new Map();
+  for(const incoming of prepared.audio){
+   let a={...incoming,folderId:folderMap.get(incoming.folderId)||''},id=a.id;
+   const local=existingAudio.get(id);
+   if(local){
+    const same=stableMeta({...local,folderId:local.folderId||''})===stableMeta(a)&&local.blob.type===a.blob.type&&local.blob.size===a.blob.size&&await digest(local.blob)===await digest(a.blob);
+    if(!same){const suffix=(await digest(new Blob([stableMeta(a),a.blob.type,await digest(a.blob)]))).slice(0,24);id=a.id+'-import-'+suffix;let n=1;while(existingAudio.has(id)){const other=existingAudio.get(id);if(stableMeta(other)===stableMeta({...a,id})&&other.blob.type===a.blob.type&&other.blob.size===a.blob.size&&await digest(other.blob)===await digest(a.blob))break;id=a.id+'-import-'+suffix+'-'+n++}a={...a,id}}
+   }
+   audioMap.set(incoming.id,id);
+   if(!existingAudio.has(id)){existingAudio.set(id,a);addAudio.push(a)}
+  }
+  const ids=[...new Set([...usedTranscripts,...prepared.usedTranscripts,...prepared.usedTranscripts.map(id=>audioMap.get(id)||id)])];
+  const tx=database.transaction(['audio','folders','prefs'],'readwrite');
+  const done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error('Transaction aborted'));tx.onerror=()=>reject(tx.error)});
+  try{for(const f of addFolders)tx.objectStore('folders').add(f);for(const a of addAudio)tx.objectStore('audio').add(a);tx.objectStore('prefs').put({id:'transcription',ids})}catch(e){tx.abort();await done.catch(()=>{});throw e}
+  await done;return {audio:prepared.audio.length,addedAudio:addAudio.length,addedFolders:addFolders.length};
+ }finally{busy=false}
+}
+window.LFTVoiceBackup=Object.freeze({snapshot:voiceSnapshot,validate:validateVoiceSnapshot,restore:restoreVoiceSnapshot});
 async function show(){if(dialog.open||busy)return;dialog.showModal();dialog.scrollTop=0;busy=true;draw();try{await load()}catch(e){fail(e)}finally{busy=false;draw()}}
 dialog.addEventListener('close',()=>{if(recorder?.state==='recording')recorder.stop();clearURLs()});
 new MutationObserver(()=>{if(!dialog.open)draw()}).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
