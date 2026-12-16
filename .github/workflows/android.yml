@@ -54,6 +54,12 @@ jobs:
             intent=ET.SubElement(queries,'intent')
             ET.SubElement(intent,'action',{permission:'android.speech.RecognitionService'})
           a=root.find('application')
+          activity=next(x for x in a.findall('activity') if x.get(permission)=='.MainActivity')
+          for mime in ['audio/*','application/ogg']:
+            intent=ET.SubElement(activity,'intent-filter')
+            ET.SubElement(intent,'action',{permission:'android.intent.action.SEND'})
+            ET.SubElement(intent,'category',{permission:'android.intent.category.DEFAULT'})
+            ET.SubElement(intent,'data',{'{'+ns+'}mimeType':mime})
           a.set('{'+ns+'}allowBackup','false')
           a.set('{'+ns+'}usesCleartextTraffic','false')
           t.write(p,encoding='utf-8',xml_declaration=True)
