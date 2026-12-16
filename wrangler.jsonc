@@ -7,5 +7,6 @@
   "assets": {
     "directory": "./.wrangler/public-site"
   },
-  "workers_dev": true
+  "workers_dev": true,
+  "previews": {}
 }
