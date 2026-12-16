@@ -171,6 +171,69 @@ public class MainActivity extends BridgeActivity {
  @JavascriptInterface public void syncRead(){runOnUiThread(()->{if(driveBusy||driveToken==null){driveEvent("syncError","Drive not ready");return;}driveBusy=true;new Thread(()->{String value="";String error=null;try{String q=java.net.URLEncoder.encode("trashed = false and appProperties has { key='lftBackup' and value='1' }","UTF-8");org.json.JSONArray a=new org.json.JSONObject(driveRequest("https://www.googleapis.com/drive/v3/files?q="+q+"&orderBy=createdTime%20desc&pageSize=1&fields=files(id)","GET",null,null)).getJSONArray("files");if(a.length()>0)value=driveRequest("https://www.googleapis.com/drive/v3/files/"+a.getJSONObject(0).getString("id")+"?alt=media","GET",null,null);}catch(Exception e){error=e.getMessage();}finally{String v=value,err=error;runOnUiThread(()->{driveBusy=false;driveEvent(err==null?"syncRead":"syncError",err==null?v:err);});}}).start();});}
  @JavascriptInterface public void restoreLatest(){runOnUiThread(()->{if(driveBusy||driveToken==null){driveEvent("error","Drive not ready");return;}driveBusy=true;new Thread(()->{try{String q=java.net.URLEncoder.encode("trashed = false and appProperties has { key='lftBackup' and value='1' }","UTF-8");org.json.JSONArray a=new org.json.JSONObject(driveRequest("https://www.googleapis.com/drive/v3/files?q="+q+"&orderBy=createdTime%20desc&pageSize=1&fields=files(id)","GET",null,null)).getJSONArray("files");if(a.length()==0)throw new java.io.IOException("No backup found");driveEvent("restore",driveRequest("https://www.googleapis.com/drive/v3/files/"+a.getJSONObject(0).getString("id")+"?alt=media","GET",null,null));}catch(Exception e){driveEvent("error",e.getMessage());}finally{runOnUiThread(()->driveBusy=false);}}).start();});}
  }
+ // Speech-to-text is separate from the voice memories recorder. Only recognized text is sent to the editor.
+ private static final int DICTATION_PERMISSION=691;
+ private android.speech.SpeechRecognizer dictationRecognizer;
+ private String dictationId=null,dictationLanguage="it-IT";
+ private boolean dictationStopping=false;
+ private void dictationEvent(String id,String type,String value){
+  getBridge().getWebView().evaluateJavascript("window.lftDictationEvent&&window.lftDictationEvent("+org.json.JSONObject.quote(id)+","+org.json.JSONObject.quote(type)+","+org.json.JSONObject.quote(value)+")",null);
+ }
+ private void clearDictation(){
+  dictationId=null;dictationStopping=false;
+  android.speech.SpeechRecognizer old=dictationRecognizer;dictationRecognizer=null;
+  if(old!=null){try{old.cancel();}catch(Exception ignored){}try{old.destroy();}catch(Exception ignored){}}
+ }
+ private void endDictation(String id,String type,String value){
+  if(!id.equals(dictationId))return;clearDictation();dictationEvent(id,type,value);
+ }
+ private String recognized(android.os.Bundle results){
+  java.util.ArrayList<String> values=results.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+  return values==null||values.isEmpty()?"":values.get(0);
+ }
+ private String speechError(int e){
+  switch(e){case android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:return "not-allowed";case android.speech.SpeechRecognizer.ERROR_AUDIO:return "audio-capture";case android.speech.SpeechRecognizer.ERROR_NO_MATCH:case android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT:return "no-speech";case android.speech.SpeechRecognizer.ERROR_NETWORK:case android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT:return "network";default:return "Android "+e;}
+ }
+ private void startDictationCycle(final String id){
+  if(!id.equals(dictationId)||dictationStopping)return;
+  try{
+   if(!android.speech.SpeechRecognizer.isRecognitionAvailable(this)){endDictation(id,"error","service-not-allowed");return;}
+   if(dictationRecognizer!=null){dictationRecognizer.destroy();dictationRecognizer=null;}
+   final android.speech.SpeechRecognizer recognizer=android.speech.SpeechRecognizer.createSpeechRecognizer(this);dictationRecognizer=recognizer;
+   recognizer.setRecognitionListener(new android.speech.RecognitionListener(){
+    private boolean current(){return id.equals(dictationId)&&dictationRecognizer==recognizer;}
+    @Override public void onReadyForSpeech(Bundle p){if(current())dictationEvent(id,"ready","");}
+    @Override public void onBeginningOfSpeech(){}
+    @Override public void onRmsChanged(float rms){}
+    @Override public void onBufferReceived(byte[] buffer){}
+    @Override public void onEndOfSpeech(){}
+    @Override public void onError(int error){if(current())endDictation(id,dictationStopping?"end":"error",dictationStopping?"":speechError(error));}
+    @Override public void onResults(Bundle b){if(!current())return;String text=recognized(b);if(!text.isEmpty())dictationEvent(id,"final",text);if(dictationStopping||text.isEmpty()){endDictation(id,"end","");return;}new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->{if(id.equals(dictationId)&&!dictationStopping)startDictationCycle(id);},300);}
+    @Override public void onPartialResults(Bundle b){if(current())dictationEvent(id,"partial",recognized(b));}
+    @Override public void onEvent(int type,Bundle b){}
+   });
+   android.content.Intent intent=new android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+   intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+   intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE,dictationLanguage);
+   intent.putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
+   intent.putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS,1);
+   recognizer.startListening(intent);
+  }catch(Exception e){endDictation(id,"error","service-not-allowed");}
+ }
+ @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){
+  super.onRequestPermissionsResult(request,permissions,grants);
+  if(request==DICTATION_PERMISSION&&dictationId!=null){String id=dictationId;if(grants.length>0&&grants[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)startDictationCycle(id);else endDictation(id,"error","not-allowed");}
+ }
+ public class DiaryDictation {
+  @JavascriptInterface public void start(String id,String lang){runOnUiThread(()->{
+   clearDictation();dictationId=id;dictationLanguage="en-GB".equals(lang)?"en-GB":"it-IT";
+   if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},DICTATION_PERMISSION);return;}
+   startDictationCycle(id);
+  });}
+  @JavascriptInterface public void stop(String id){runOnUiThread(()->{if(!id.equals(dictationId))return;dictationStopping=true;if(dictationRecognizer==null){endDictation(id,"end","");return;}try{dictationRecognizer.stopListening();}catch(Exception e){endDictation(id,"end","");}});}
+  @JavascriptInterface public void cancel(String id){runOnUiThread(()->{if(id.equals(dictationId))clearDictation();});}
+ }
+
  private boolean protectedDiary(){return getPreferences(MODE_PRIVATE).getBoolean("locked",false);}
  private void lockIfNeeded(){
   if(!protectedDiary()||unlocked||authenticating)return;
@@ -180,7 +243,7 @@ public class MainActivity extends BridgeActivity {
   if(intent!=null){authenticating=true;startActivityForResult(intent,AUTH);}
  }
  @Override public void onResume(){super.onResume();lockIfNeeded();}
- @Override public void onStop(){super.onStop();if(!authenticating&&protectedDiary()){unlocked=false;getBridge().getWebView().setVisibility(android.view.View.INVISIBLE);}}
+ @Override public void onStop(){if(dictationId!=null)endDictation(dictationId,"end","");super.onStop();if(!authenticating&&protectedDiary()){unlocked=false;getBridge().getWebView().setVisibility(android.view.View.INVISIBLE);}}
  @Override public void onActivityResult(int request,int result,android.content.Intent data){
   super.onActivityResult(request,result,data);
   if(request==503){try{if(result==RESULT_OK)authorized(com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data));else driveEvent("error","Authorization cancelled");}catch(Exception e){driveEvent("error","Authorization failed");}}
@@ -241,6 +304,7 @@ public class MainActivity extends BridgeActivity {
    content.requestApplyInsets();
   }
   getBridge().getWebView().addJavascriptInterface(new NativeInk(), "AndroidInk");
+  getBridge().getWebView().addJavascriptInterface(new DiaryDictation(), "AndroidDictation");
   getBridge().getWebView().addJavascriptInterface(new DiaryPrint(), "AndroidPrint");
   getBridge().getWebView().addJavascriptInterface(new DiaryLock(), "AndroidLock");
   getBridge().getWebView().addJavascriptInterface(new DiaryDrive(), "AndroidDrive");
