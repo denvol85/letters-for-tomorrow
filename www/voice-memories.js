@@ -66,7 +66,7 @@ async function pcmFor(blob){
 }
 function runTranscription(samples,language,progress){
  return new Promise((resolve,reject)=>{
-  const w=transcriptWorker||(transcriptWorker=new Worker(new URL('voice-transcribe-worker.js?v=4',document.baseURI),{type:'module'}));
+  const w=transcriptWorker||(transcriptWorker=new Worker(new URL('voice-transcribe-worker.js?v=5',document.baseURI),{type:'module'}));
   let finished=false;let timeout;
   function end(error,result,terminate=false){if(finished)return;finished=true;clearTimeout(timeout);cancelTranscription=null;w.onmessage=null;w.onerror=null;if(terminate){w.terminate();transcriptWorker=null}if(error)reject(error);else resolve(result)}
   cancelTranscription=()=>end(Error(t('Trascrizione annullata','Transcription cancelled')),null,true);
