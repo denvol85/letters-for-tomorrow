@@ -135,4 +135,4 @@ window.commerceEvent=(type,value)=>{if(type==='ready')commercialReady=value==='t
 $('premiumBuy').onclick=()=>window.AndroidCommerce?.purchase();$('premiumRestore').onclick=()=>window.AndroidCommerce?.restore();new MutationObserver(commercialUI).observe(document.body,{attributes:true,attributeFilter:['data-screen']});$('settingsLanguage').addEventListener('click',commercialUI);commercialUI();
 if(window.AndroidCommerce)window.AndroidCommerce.restore();
 document.addEventListener('click',e=>{if(e.target.closest('#lang,#settingsLanguage')){refreshCompact();driveLabel();syncLabel();if(driveStatusPair)driveStatus(...driveStatusPair);else if(driveConnected)driveStatus('Google Drive collegato','Google Drive connected');}},false);
-</script></html>
+</script><script src="voice-memories.js"></script></html>
