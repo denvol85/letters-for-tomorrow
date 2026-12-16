@@ -1,0 +1,40 @@
+/* Portable, unencrypted ZIP export; original audio bytes are never transcoded. */
+(()=>{
+'use strict';
+const t=(it,eng)=>en?eng:it, encoder=new TextEncoder(), crcTable=new Uint32Array(256);
+for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;crcTable[n]=c>>>0}
+async function crc32(blob){let c=0xffffffff;for(let i=0;i<blob.size;i+=1048576){const bytes=new Uint8Array(await blob.slice(i,i+1048576).arrayBuffer());for(const b of bytes)c=crcTable[(c^b)&255]^(c>>>8)}return (c^0xffffffff)>>>0}
+function header(size){const bytes=new Uint8Array(size),v=new DataView(bytes.buffer);return {bytes,u16:(o,n)=>v.setUint16(o,n,true),u32:(o,n)=>v.setUint32(o,n,true)}}
+async function makeZip(entries){
+ if(entries.length>65535)throw Error(t('Troppi file per un unico ZIP.','Too many files for one ZIP.'));
+ const chunks=[],central=[];let offset=0,centralSize=0;const now=new Date(),date=((Math.max(1980,Math.min(2107,now.getFullYear()))-1980)<<9)|((now.getMonth()+1)<<5)|now.getDate(),time=(now.getHours()<<11)|(now.getMinutes()<<5)|(now.getSeconds()>>1);
+ for(const entry of entries){const name=encoder.encode(entry.name),size=entry.blob.size;if(size>0xffffffff||offset+size+30+name.length>0xffffffff||name.length>65535)throw Error(t('Archivio troppo grande per ZIP standard.','Archive too large for standard ZIP.'));
+ const crc=await crc32(entry.blob),l=header(30);l.u32(0,0x04034b50);l.u16(4,20);l.u16(6,0x800);l.u16(10,time);l.u16(12,date);l.u32(14,crc);l.u32(18,size);l.u32(22,size);l.u16(26,name.length);
+ const c=header(46);c.u32(0,0x02014b50);c.u16(4,20);c.u16(6,20);c.u16(8,0x800);c.u16(12,time);c.u16(14,date);c.u32(16,crc);c.u32(20,size);c.u32(24,size);c.u16(28,name.length);c.u32(42,offset);
+ chunks.push(l.bytes,name,entry.blob);central.push(c.bytes,name);offset+=30+name.length+size;centralSize+=46+name.length;
+ }
+ if(offset+centralSize+22>0xffffffff)throw Error(t('Archivio troppo grande.','Archive too large.'));
+ const end=header(22);end.u32(0,0x06054b50);end.u16(8,entries.length);end.u16(10,entries.length);end.u32(12,centralSize);end.u32(16,offset);
+ return new Blob([...chunks,...central,end.bytes],{type:'application/zip'})
+}
+function safeName(value,fallback='file'){let s=String(value||'').normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').replace(/^[. ]+|[. ]+$/g,'').slice(0,100);if(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(s))s='_'+s;return s||fallback}
+function extension(r){const name=String(r.filename||''),match=name.match(/\.([a-z0-9]{1,8})$/i);if(match&&['mp3','m4a','mp4','ogg','opus','wav','aac','webm','flac','amr','3gp'].includes(match[1].toLowerCase()))return match[1].toLowerCase();const mime=(r.blob.type||'').split(';')[0];return ({'audio/mp4':'m4a','audio/mpeg':'mp3','audio/ogg':'ogg','audio/opus':'opus','audio/wav':'wav','audio/x-wav':'wav','audio/aac':'aac','audio/webm':'webm','audio/flac':'flac','audio/amr':'amr','audio/3gpp':'3gp'})[mime]||'audio'}
+function plan(linkedByLetter){const map=new Map();for(const list of linkedByLetter.values())for(const r of list){if(map.has(r.id))continue;const index=String(map.size+1).padStart(3,'0'),path=t('Ricordi vocali/','Voice memories/')+index+' - '+safeName(r.title,'Audio')+'.'+extension(r);map.set(r.id,{...r,path,index})}return map}
+function indexPdf(book,linked,map){
+ const pages=[];let cv,g,y;const start=()=>{cv=document.createElement('canvas');cv.width=1240;cv.height=1754;g=cv.getContext('2d');g.fillStyle='#fffcf6';g.fillRect(0,0,1240,1754);g.fillStyle='#414b40';g.font='44px Georgia';g.fillText(t('Indice dei ricordi vocali','Voice memories index'),75,100,1090);y=160};
+ function finish(){pages.push(atob(cv.toDataURL('image/jpeg',.9).split(',')[1]))}
+ function line(text,font='28px sans-serif',step=40,color='#414b40'){g.font=font;let row='';const rows=[];for(const word of String(text).split(/\s+/)){const trial=row?row+' '+word:word;if(g.measureText(trial).width<=1090){row=trial;continue}if(row)rows.push(row);row='';for(const ch of Array.from(word)){if(row&&g.measureText(row+ch).width>1090){rows.push(row);row=''}row+=ch}}rows.push(row);for(const r of rows){if(y+step>1670){finish();start()}g.font=font;g.fillStyle=color;g.fillText(r,75,y);y+=step}}
+ start();line(book.name,'bold 38px Georgia',56);line(t('Apri i file originali nella cartella dei ricordi vocali. Non è necessaria l’app.','Open the original files in the voice memories folder. No app required.'));y+=20;
+ for(const l of book.letters){const items=linked.get(l)||[];if(!items.length)continue;if(y>1480){finish();start()}line((l.title||t('Senza titolo','Untitled'))+' · '+l.date,'bold 33px Georgia',48);for(const r of items){const a=map.get(r.id);line(a.path,'27px sans-serif',39);line(new Date(r.created).toLocaleDateString(en?'en-GB':'it-IT')+' · '+Math.floor(r.duration/60)+':'+String(Math.floor(r.duration%60)).padStart(2,'0'),'25px sans-serif',36,'#68765c')}y+=24}
+ if(!map.size)line(t('Nessun ricordo vocale collegato a questo diario.','No voice memories linked to this diary.'));finish();
+ const chunks=['%PDF-1.4\n'],offsets=[0],ids=[];let len=chunks[0].length,n=3;function add(s){chunks.push(s);len+=s.length}function obj(id,s){offsets[id]=len;add(id+' 0 obj\n'+s+'\nendobj\n')}
+ for(const jpeg of pages){const p=n++,im=n++,c=n++;ids.push(p);obj(p,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im '+im+' 0 R >> >> /Contents '+c+' 0 R >>');obj(im,'<< /Type /XObject /Subtype /Image /Width 1240 /Height 1754 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpeg.length+' >>\nstream\n'+jpeg+'\nendstream');const cmd='q 595 0 0 842 0 0 cm /Im Do Q';obj(c,'<< /Length '+cmd.length+' >>\nstream\n'+cmd+'\nendstream')}
+ obj(1,'<< /Type /Catalog /Pages 2 0 R >>');obj(2,'<< /Type /Pages /Count '+ids.length+' /Kids ['+ids.map(i=>i+' 0 R').join(' ')+'] >>');const cross=len;add('xref\n0 '+n+'\n0000000000 65535 f \n');for(let i=1;i<n;i++)add(String(offsets[i]).padStart(10,'0')+' 00000 n \n');add('trailer\n<< /Size '+n+' /Root 1 0 R >>\nstartxref\n'+cross+'\n%%EOF');return new Blob(chunks.map(s=>Uint8Array.from(s,c=>c.charCodeAt(0))),{type:'application/pdf'})
+}
+async function save(blob,name){
+ if(window.AndroidPrint){const bridge=window.AndroidPrint;if(!bridge.beginZip||!bridge.appendZip||!bridge.finishZip)throw Error(t('Aggiorna l’app Android per esportare ZIP.','Update the Android app to export ZIP.'));if(!bridge.beginZip())throw Error(t('Esportazione già in corso o spazio non disponibile.','Export already in progress or storage unavailable.'));try{for(let i=0;i<blob.size;i+=196608){const bytes=new Uint8Array(await blob.slice(i,i+196608).arrayBuffer());if(!bridge.appendZip(backup64(bytes)))throw Error(t('Scrittura archivio non riuscita.','Archive write failed.'))}if(!bridge.finishZip(name))throw Error(t('Salvataggio non riuscito.','Save failed.'))}catch(e){bridge.cancelZip?.();throw e}return}
+ const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)
+}
+async function exportArchive(book,pdf,linkedByLetter,map){const filename=safeName(book.name,'Diary'),entries=[{name:filename+'.pdf',blob:pdf},{name:t('Indice dei ricordi.pdf','Voice memories index.pdf'),blob:indexPdf(book,linkedByLetter,map)}];for(const r of map.values())entries.push({name:r.path,blob:r.blob});const readme=t('Archivio di lettura non cifrato. Apri il PDF del diario e l’indice dei ricordi. I file audio originali sono inclusi una sola volta, anche quando collegati a più lettere. Conserva questo ZIP in un luogo sicuro. Per ripristinare nell’app usa invece il backup cifrato.','Unencrypted reading archive. Open the diary PDF and voice memories index. Original audio files are included once, even when linked to several letters. Store this ZIP securely. To restore into the app use the encrypted backup instead.');entries.push({name:'README.txt',blob:new Blob([readme],{type:'text/plain;charset=utf-8'})});await save(await makeZip(entries),filename+'.zip')}
+window.LFTDiaryZip=Object.freeze({plan,exportArchive,makeZip});
+})();
