@@ -67,6 +67,9 @@
     summary { cursor:pointer; padding:.88rem 0; color:var(--ink); font-weight:650 }
     details p { margin-bottom:.85rem }
     .feedback { font-size:.945rem; margin-top:1.1rem }
+    .languages { display:flex; gap:.45rem; margin-left:auto }
+    .languages button { border:1px solid var(--line); background:transparent; color:var(--ink); border-radius:1rem; padding:.3rem .6rem; font:inherit; cursor:pointer }
+    .languages button[aria-pressed="true"] { background:var(--ink); color:white; border-color:var(--ink) }
     .feedback a { font-weight:650 }
     footer { flex-wrap:wrap; padding:1.15rem 0 1.7rem; color:#475f55; font-size:.9rem }
     @media (max-width:49rem) {
@@ -100,7 +103,8 @@
   <header>
     <div class="bar">
       <a class="brand" href="/home#italiano" lang="en"><img src="/icon.svg" width="36" height="36" alt="">Letters for Tomorrow</a>
-      <a href="/home#italiano">Scopri l’app</a>
+      <nav class="languages" aria-label="Language / Lingua"><button type="button" data-language="it" aria-pressed="true">IT</button><button type="button" data-language="en" aria-pressed="false">EN</button></nav>
+      <a id="discover" href="/home#italiano">Scopri l’app</a>
     </div>
   </header>
   <main>
@@ -162,5 +166,26 @@
     <span>DV DigitalStudio</span>
     <a href="/privacy">Privacy</a>
   </footer>
+<script>
+const english={".label":"Android · Italy · 18+","h1":"Try the app <em>before everyone else</em>",".intro p":"Write a letter by hand, add a photo and create your own diary. Joining is free. Please stay in the test for <strong>14 consecutive days</strong> and try the app several times.","#how":"How to participate",".steps > p:first-of-type":"On your Android phone or tablet, use <strong>the same Google account</strong> for the group and the Play Store.","li:nth-child(1) p":"Confirm your membership in Google Groups, then return here. If your request is pending, wait for approval before continuing.","li:nth-child(2) p":"If prompted, confirm that you want to join the test. Then tap <strong>Install</strong> on Google Play.","details summary":"Having trouble getting access?","details p:nth-of-type(1)":"If you came from Facebook, open this page in Chrome. Check that the Google account selected in Chrome is the same one you use in the Play Store.","details p:nth-of-type(2)":"If you are already in the group, go to step 2. If you see “Cancel request”, your request has already been submitted. Leave it pending.","details p:nth-of-type(3)":"If you are in the group but cannot find the app in the Play Store, <a href=\"https://play.google.com/apps/testing/com.lettersfortomorrow.app\" target=\"_blank\" rel=\"noopener noreferrer\">join the test on the web</a>. Tap <strong>Become a tester</strong> if prompted, then follow the Google Play link.",".feedback":"<a href=\"mailto:dvdigitalstudio.apps@gmail.com?subject=Test%20Letters%20for%20Tomorrow\">Tell us how it went</a> or report a problem. Please use sample text and photos when testing.","#discover":"Discover the app"};
+const originals=Object.fromEntries(Object.keys(english).map(k=>[k,document.querySelector(k).innerHTML]));
+const titleIT=document.title, descIT=document.querySelector('meta[name="description"]').content;
+const buttons=[...document.querySelectorAll('li .button')];
+const originalButtonText=['1. Unisciti al gruppo','2. Scarica da Google Play'];
+function language(lang){
+ const en=lang==='en'; document.documentElement.lang=lang;
+ for(const [selector,html] of Object.entries(english))document.querySelector(selector).innerHTML=en?html:originals[selector];
+ buttons.forEach((button,i)=>{const text=[...button.childNodes].find(n=>n.nodeType===3&&n.textContent.trim());if(text)text.textContent=' '+(en?['1. Join the group','2. Download from Google Play'][i]:originalButtonText[i])+' ';});
+ document.querySelector('#discover').href=en?'/home#english':'/home#italiano';
+ document.title=en?'Try Letters for Tomorrow early on Android':titleIT;
+ document.querySelector('meta[name="description"]').content=en?'Join the free Letters for Tomorrow Android test. Join the group and download the app from Google Play.':descIT;
+ document.querySelector('meta[property="og:locale"]').content=en?'en_US':'it_IT';
+ document.querySelector('meta[property="og:title"]').content=document.title;
+ document.querySelectorAll('[data-language]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.language===lang)));
+}
+document.querySelectorAll('[data-language]').forEach(b=>b.addEventListener('click',()=>{location.hash=b.dataset.language==='en'?'english':'italiano';language(b.dataset.language);}));
+window.addEventListener('hashchange',()=>language(location.hash==='#english'?'en':'it'));
+language(location.hash==='#english'?'en':'it');
+</script>
 </body>
 </html>
