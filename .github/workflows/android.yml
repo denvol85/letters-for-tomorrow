@@ -43,6 +43,14 @@ jobs:
           permission='{'+ns+'}name'
           if not any(x.get(permission)=='com.android.vending.BILLING' for x in root.findall('uses-permission')):
             ET.SubElement(root,'uses-permission',{permission:'com.android.vending.BILLING'})
+          if not any(x.get(permission)=='android.permission.RECORD_AUDIO' for x in root.findall('uses-permission')):
+            ET.SubElement(root,'uses-permission',{permission:'android.permission.RECORD_AUDIO'})
+          queries=root.find('queries')
+          if queries is None:
+            queries=ET.SubElement(root,'queries')
+          if not any(x.get(permission)=='android.speech.RecognitionService' for x in queries.findall('intent/action')):
+            intent=ET.SubElement(queries,'intent')
+            ET.SubElement(intent,'action',{permission:'android.speech.RecognitionService'})
           a=root.find('application')
           a.set('{'+ns+'}allowBackup','false')
           a.set('{'+ns+'}usesCleartextTraffic','false')
