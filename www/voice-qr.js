@@ -11,7 +11,10 @@ function clean(value){
   if(!google&&!one)return '';const result=u.href;if(result.length>1000||/[^\x20-\x7e]/.test(result))return '';return result;
  }catch{return ''}
 }
-function make(value){const url=clean(value);if(!url)throw Error('Invalid personal cloud link');if(typeof qrcode!=='function')throw Error('QR encoder unavailable');const qr=qrcode(0,'M');qr.addData(url,'Byte');qr.make();return qr}
+const prod='https://letters-for-tomorrow.denise-vollaro1.workers.dev',preview='https://voice-memories-test-letters-for-tomorrow.denise-vollaro1.workers.dev';
+function protectedURL(cloud){const url=clean(cloud);if(!url)return '';const origin=location.origin===preview?preview:prod;return origin+'/listen.html#cloud='+encodeURIComponent(url)}
+function playerURL(value){try{const u=new URL(value);return (u.origin===prod||u.origin===preview)&&u.pathname==='/listen.html'&&!u.search&&clean(new URLSearchParams(u.hash.slice(1)).get('cloud'))?u.href:''}catch{return ''}}
+function make(value){const url=clean(value)||playerURL(value);if(!url)throw Error('Invalid personal cloud link');if(typeof qrcode!=='function')throw Error('QR encoder unavailable');const qr=qrcode(0,'M');qr.addData(url,'Byte');qr.make();return qr}
 function render(ctx,value,x,y,maxSize=360){const qr=make(value),n=qr.getModuleCount(),cell=Math.floor(maxSize/(n+8)),size=(n+8)*cell;if(cell<2)throw Error('QR code too dense');ctx.save();ctx.imageSmoothingEnabled=false;ctx.fillStyle='#ffffff';ctx.fillRect(x,y,size,size);ctx.fillStyle='#000000';for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(qr.isDark(r,c))ctx.fillRect(x+(c+4)*cell,y+(r+4)*cell,cell,cell);ctx.restore();return size}
-window.LFTVoiceQR=Object.freeze({clean,make,render});
+window.LFTVoiceQR=Object.freeze({clean,make,render,protectedURL});
 })();
