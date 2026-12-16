@@ -5,6 +5,7 @@ const t=(it,eng)=>document.documentElement.lang==='en'?eng:it;
 const isPremium=()=>typeof commercialPremium!=='undefined'&&commercialPremium;
 let transcriptModels=new Map(), transcriptLanguages=new Map(), transcriptionMessages=new Map(), usedTranscripts=[], transcriptWorker=null, cancelTranscription=null, testPremium=false, records=[], folders=[], currentFolder='all', database, busy=false, recorder, stream, timer, started=0, stopTask, urls=[];
 const max=5, limitSeconds=120;
+let letterMode=null, editorURLs=[],editorRenderToken=0;
 const premium=()=>isPremium()||testPremium;
 const node=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt)n.textContent=txt;if(cls)n.className=cls;return n};
 const btn=(txt,fn)=>{const b=node('button',txt);b.type='button';b.onclick=fn;return b};
@@ -102,13 +103,97 @@ function transcriptPanel(r){
  for(const [v,label] of [['base',t('Rapida — Whisper Base','Fast — Whisper Base')],['small',t('Alta precisione — Whisper Small','High accuracy — Whisper Small')]]){const o=node('option',label);o.value=v;model.append(o)}
  model.value=transcriptModels.get(r.id)||r.transcriptModel||'base';model.onchange=()=>transcriptModels.set(r.id,model.value);model.setAttribute('aria-label',t('Modalità trascrizione','Transcription mode'));
  const automatic=btn(t('Trascrivi audio','Transcribe audio'),()=>transcribe(r,language.value,progress,automatic,model.value));
- const save=btn(t('Salva testo','Save text'),()=>mutate(async()=>{await write('put',{...r,transcript:editor.value.trim()});status.textContent=t('Testo salvato.','Text saved.')}));
+ const save=btn(t('Salva modifiche','Save changes'),()=>mutate(async()=>{await write('put',{...r,transcript:editor.value.trim()});status.textContent=t('Testo salvato.','Text saved.')}));
  const copy=btn(t('Copia testo','Copy text'),async()=>{try{await navigator.clipboard.writeText(editor.value);progress.textContent=t('Testo copiato.','Text copied.')}catch(e){editor.focus();editor.select();progress.textContent=t('Seleziona e copia il testo.','Select and copy the text.')}});
  const quota=node('small',premium()?t('Trascrizioni illimitate','Unlimited transcriptions'):usedTranscripts.length+' / 2 '+t('trascrizioni gratuite utilizzate','free transcriptions used'));
  automatic.disabled=save.disabled=copy.disabled=language.disabled=model.disabled=editor.disabled=busy;
  box.append(heading,quota,language,model,automatic,progress,editor,save,copy);if(r.transcriptModel)box.append(node('small',t('Ultimo modello: ','Last model: ')+r.transcriptModel));if(r.previousTranscript){const prev=node('details'),summary=node('summary',t('Confronta con il testo precedente','Compare with previous text')),body=node('p',r.previousTranscript);body.style.whiteSpace='pre-wrap';prev.append(summary,node('small',r.previousTranscriptModel||''),body,btn(t('Ripristina testo precedente','Restore previous text'),()=>{editor.value=r.previousTranscript;editor.focus()}));box.append(prev)}return box
 }
-function draw(){h.textContent=t('Ricordi vocali','Voice Memories');sub.textContent=t('Alcuni ricordi meritano di essere ascoltati.','Some memories are meant to be heard.');open.textContent=t('Apri ricordi vocali','Open voice memories');title.textContent=h.textContent;close.textContent='×';close.setAttribute('aria-label',t('Chiudi','Close'));imp.textContent=t('Importa audio','Import audio');notice.textContent=t('PROTOTIPO: usa solo audio di prova. Salvataggio locale separato; non incluso ancora nel backup cifrato. QR, allegati alle lettere e cloud non sono ancora attivi.','PROTOTYPE: use test recordings only. Separate local storage; not yet in encrypted backup. QR, letter attachments and cloud are not active yet.');testLabel.lastChild.textContent=t('Simula Premium (solo prova, nessun acquisto)','Simulate Premium (test only, no purchase)');test.disabled=busy;count.textContent=premium()?t('Premium: audio illimitati','Premium: unlimited audio'):records.length+' / '+max+' '+t('ricordi gratuiti','free voice memories');rec.disabled=busy&&!recorder;imp.disabled=busy;rec.textContent=recorder?t('Ferma registrazione','Stop recording'):t('● Registra','● Record');clearURLs();list.replaceChildren();if(!dialog.open)return;drawFolders();const visible=records.filter(r=>currentFolder==='all'||folderOf(r)===currentFolder);if(!visible.length)list.append(node('p',t('Nessun ricordo in questa cartella.','No memories in this folder.')));for(const r of visible){const a=node('article'),label=node('strong',r.title),meta=node('small',new Date(r.created).toLocaleDateString()+' · '+secondsLabel(r.duration)),audio=node('audio');audio.controls=true;audio.preload='none';const url=URL.createObjectURL(r.blob);urls.push(url);audio.src=url;const rename=btn(t('Rinomina','Rename'),async()=>{const n=prompt(t('Titolo','Title'),r.title);if(n?.trim()){try{await write('put',{...r,title:n.trim()});await load();draw()}catch(e){fail(e)}}});const download=btn(t('Esporta audio','Export audio'),()=>{const link=node('a');link.href=url;link.download=r.filename;document.body.append(link);link.click();link.remove()});const del=btn(t('Elimina','Delete'),async()=>{if(confirm(t('Eliminare questo audio di prova?','Delete this test audio?'))){try{await write('delete',r.id);await load();draw()}catch(e){fail(e)}}});const moveLabel=node('label',t('Sposta in cartella','Move to folder'),'vmMoveLabel'),move=node('select');folderOptions(move,folderOf(r));move.disabled=busy;move.onchange=()=>{const folderId=move.value;mutate(async()=>{await write('put',{...r,folderId});status.textContent=t('Ricordo spostato.','Memory moved.')})};moveLabel.append(move);rename.disabled=del.disabled=busy;a.append(label,meta,audio,transcriptPanel(r),moveLabel,rename,download,del);list.append(a)}}
+function draw(){h.textContent=t('Ricordi vocali','Voice Memories');sub.textContent=t('Alcuni ricordi meritano di essere ascoltati.','Some memories are meant to be heard.');open.textContent=t('Apri ricordi vocali','Open voice memories');title.textContent=h.textContent;close.textContent='×';close.setAttribute('aria-label',t('Chiudi','Close'));imp.textContent=t('Importa audio','Import audio');notice.textContent=t('PROTOTIPO: usa solo audio di prova. Audio e collegamenti inclusi nel backup cifrato manuale. QR e sincronizzazione cloud non sono ancora attivi.','PROTOTYPE: use test recordings only. Audio and links included in manual encrypted backup. QR and cloud synchronization are not active yet.');testLabel.lastChild.textContent=t('Simula Premium (solo prova, nessun acquisto)','Simulate Premium (test only, no purchase)');test.disabled=busy;count.textContent=premium()?t('Premium: audio illimitati','Premium: unlimited audio'):records.length+' / '+max+' '+t('ricordi gratuiti','free voice memories');rec.disabled=busy&&!recorder;imp.disabled=busy;rec.textContent=recorder?t('Ferma registrazione','Stop recording'):t('● Registra','● Record');clearURLs();list.replaceChildren();if(!dialog.open)return;drawFolders();const visible=records.filter(r=>currentFolder==='all'||folderOf(r)===currentFolder);if(letterMode){const p=node('p',t('Stai scegliendo audio per: ','Choosing audio for: ')+letterMode.title);list.append(p)}if(!visible.length)list.append(node('p',t('Nessun ricordo in questa cartella.','No memories in this folder.')));for(const r of visible){const a=node('article'),label=node('strong',r.title),meta=node('small',new Date(r.created).toLocaleDateString()+' · '+secondsLabel(r.duration)),audio=node('audio');audio.controls=true;audio.preload='none';const url=URL.createObjectURL(r.blob);urls.push(url);audio.src=url;const rename=btn(t('Rinomina','Rename'),async()=>{const n=prompt(t('Titolo','Title'),r.title);if(n?.trim()){try{await write('put',{...r,title:n.trim()});await load();draw()}catch(e){fail(e)}}});const download=btn(t('Esporta audio','Export audio'),()=>{const link=node('a');link.href=url;link.download=r.filename;document.body.append(link);link.click();link.remove()});const del=btn(t('Elimina','Delete'),async()=>{if(confirm(t('Eliminare definitivamente questo audio e tutti i suoi collegamenti alle lettere?','Permanently delete this audio and all its letter links?'))){try{await write('delete',r.id);await load();draw()}catch(e){fail(e)}}});const moveLabel=node('label',t('Sposta in cartella','Move to folder'),'vmMoveLabel'),move=node('select');folderOptions(move,folderOf(r));move.disabled=busy;move.onchange=()=>{const folderId=move.value;mutate(async()=>{await write('put',{...r,folderId});status.textContent=t('Ricordo spostato.','Memory moved.')})};moveLabel.append(move);rename.disabled=del.disabled=busy;a.append(label,meta,audio,letterLinkPanel(r),transcriptPanel(r),moveLabel,rename,download,del);list.append(a)}}
+// One recording may be linked to many saved letters; the original Blob is never duplicated.
+const keyFor=(bookId,letterId)=>JSON.stringify([bookId,letterId]);
+const linksOf=r=>Array.isArray(r.letterLinks)?r.letterLinks:[];
+const linkMatches=(a,b)=>a.bookId===b.bookId&&a.letterId===b.letterId;
+function listLetterTargets(){
+ normalizeSync(db);
+ return db.books.flatMap(b=>b.letters.map(l=>({bookId:b.sid,letterId:l.sid,bookName:b.name,title:l.title||t('Senza titolo','Untitled'),date:l.date})));
+}
+function getTarget(link){return listLetterTargets().find(x=>linkMatches(x,link))}
+function currentTarget(){if(document.getElementById('editor').hidden)return null;const b=db.books[book],l=b?.letters[edit];if(!l)return null;normalizeSync(db);return {bookId:b.sid,letterId:l.sid,bookName:b.name,title:l.title||t('Senza titolo','Untitled'),date:l.date}}
+async function setLink(recordId,target,action,includeTranscript=false){
+ if(action!=='remove'){
+  if(!getTarget(target))throw Error(t('Lettera non più disponibile.','Letter no longer available.'));
+  if(!await persist())throw Error(t('Salvataggio della lettera non riuscito.','Could not save letter.'));
+ }
+ await dbReady;
+ const tx=database.transaction('audio','readwrite'),store=tx.objectStore('audio');
+ const done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error('Transaction aborted'));tx.onerror=()=>reject(tx.error)});
+ try{
+  const fresh=await reqResult(store.get(recordId));if(!fresh)throw Error(t('Audio non disponibile.','Recording unavailable.'));
+  let links=linksOf(fresh).filter(k=>!linkMatches(k,target));
+  if(action!=='remove')links.push({bookId:target.bookId,letterId:target.letterId,includeTranscript:!!includeTranscript});
+  store.put({...fresh,letterLinks:links});
+ }catch(e){try{tx.abort()}catch{}await done.catch(()=>{});throw e}
+ await done;
+}
+function targetText(k){const a=getTarget(k);return a?a.bookName+' · '+a.title+' · '+a.date:t('Lettera non presente su questo dispositivo','Letter not present on this device')}
+function letterLinkPanel(r){
+ const box=node('div',null,'vmLinks');box.append(node('strong',t('Collegamenti alle lettere','Letter links')));
+ const links=linksOf(r),targets=listLetterTargets();
+ for(const k of links){
+  const row=node('div',null,'vmLinkRow');row.append(node('small',targetText(k)));
+  const opt=node('label'),check=node('input');check.type='checkbox';check.checked=k.includeTranscript;check.disabled=busy||!getTarget(k);opt.append(check,document.createTextNode(t('Includi trascrizione nel futuro PDF','Include transcript in future PDF')));check.onchange=()=>mutate(()=>setLink(r.id,k,'add',check.checked));
+  const remove=btn(t('Scollega','Unlink'),()=>mutate(()=>setLink(r.id,k,'remove')));remove.disabled=busy;row.append(opt,remove);box.append(row)
+ }
+ if(letterMode){
+  const linked=links.some(k=>linkMatches(k,letterMode));const quick=btn(linked?t('✓ Collegato a questa lettera','✓ Linked to this letter'):t('Collega a questa lettera','Link to this letter'),()=>mutate(async()=>{await setLink(r.id,letterMode,'add');status.textContent=t('Ricordo collegato.','Memory linked.')}));quick.disabled=busy||linked;box.append(quick);
+ }else{
+  const options=targets.filter(x=>!links.some(k=>linkMatches(k,x)));
+  if(options.length){
+   const diary=node('select'),letter=node('select');diary.setAttribute('aria-label',t('Seleziona diario','Select diary'));letter.setAttribute('aria-label',t('Seleziona lettera','Select letter'));
+   const unique=new Map(options.map(x=>[x.bookId,x.bookName]));diary.add(new Option(t('Seleziona diario','Select diary'),''));for(const [id,name] of unique)diary.add(new Option(name,id));
+   const attach=btn(t('Collega ricordo vocale','Link voice memory'),()=>{const target=options.find(x=>keyFor(x.bookId,x.letterId)===letter.value);if(target)mutate(async()=>{await setLink(r.id,target,'add');status.textContent=t('Ricordo collegato.','Memory linked.')})});
+   function fill(){letter.replaceChildren(new Option(t('Seleziona lettera','Select letter'),''));for(const x of options.filter(x=>x.bookId===diary.value))letter.add(new Option(x.date+' · '+x.title,keyFor(x.bookId,x.letterId)));attach.disabled=true;letter.disabled=busy||!diary.value}
+   diary.disabled=busy;diary.onchange=fill;letter.onchange=()=>attach.disabled=busy||!letter.value;fill();box.append(diary,letter,attach)
+  }else if(!targets.length)box.append(node('small',t('Crea e salva una lettera prima di collegarla.','Create and save a letter before linking.')));
+ }
+ return box;
+}
+style.textContent+='#vmDialog .vmLinks,#vmLetterAudio{background:#e8ebdf;border:1px solid #d5d9ce;border-radius:12px;padding:12px;margin:12px 0;color:#414b40}#vmDialog .vmLinkRow,#vmLetterAudio article{border-top:1px solid #c9c8b9;padding:10px 0}#vmLetterAudio audio{width:100%;margin:8px 0}#vmLetterAudio button,.vmDiaryAudioButton{color:#414b40;background:#fffaf4;border:1px solid #c9c8b9;border-radius:10px}#vmLetterAudio small{display:block;color:#68765c}#vmLetterAudio p{white-space:pre-wrap;overflow-wrap:anywhere}#vmAudioTool{min-width:0}#vmAudioTool:before{content:"♫";display:block;font-size:23px;line-height:24px}@media print{#vmLetterAudio,.vmDiaryAudioButton,#vmAudioTool{display:none!important}}';
+const audioTool=btn(t('Audio','Audio'),()=>chooseCurrentLetter());audioTool.id='vmAudioTool';document.getElementById('addPhotoTool').after(audioTool);
+const editorPanel=node('section');editorPanel.id='vmLetterAudio';document.getElementById('photos').after(editorPanel);
+async function chooseCurrentLetter(){
+ try{
+  if(document.getElementById('editor').hidden)return;
+  if(document.activeElement?.isContentEditable)document.activeElement.blur();
+  if(edit<0){if(!confirm(t('Salvare questa lettera prima di collegare un audio?','Save this letter before linking audio?')))return;autoSave()}
+  if(!await flushSave())return;
+  const target=currentTarget();if(!target)return;
+  if(!await persist())return;await show(target);
+ }catch(e){alert(e.message)}
+}
+function clearEditorURLs(){for(const url of editorURLs)URL.revokeObjectURL(url);editorURLs=[]}
+async function refreshEditorLinks(){
+ const token=++editorRenderToken;clearEditorURLs();editorPanel.replaceChildren();if(document.getElementById('editor').hidden)return;
+ try{
+  const target=currentTarget();if(!target){editorPanel.append(node('strong',t('Ricordi vocali','Voice memories')),btn(t('+ Collega audio','+ Link audio'),chooseCurrentLetter));return}
+  await dbReady;const a=await reqResult(database.transaction('audio').objectStore('audio').getAll());if(token!==editorRenderToken||document.getElementById('editor').hidden)return;
+  const linked=a.filter(r=>linksOf(r).some(k=>linkMatches(k,target)));editorPanel.append(node('strong',t('Ricordi vocali','Voice memories')+' ('+linked.length+')'),btn(t('+ Collega audio','+ Link audio'),chooseCurrentLetter));
+  for(const r of linked){const card=node('article'),audio=node('audio');audio.controls=true;audio.preload='none';const url=URL.createObjectURL(r.blob);editorURLs.push(url);audio.src=url;card.append(node('strong',r.title),node('small',new Date(r.created).toLocaleDateString()+' · '+secondsLabel(r.duration)),audio);
+   if(r.transcript){const details=node('details');details.append(node('summary',t('Visualizza trascrizione','View transcript')),node('p',r.transcript));card.append(details)}
+   const unlink=btn(t('Scollega dalla lettera','Unlink from letter'),async()=>{if(!confirm(t('Scollegare il ricordo? L’audio originale resterà nell’archivio.','Unlink this memory? The original audio will remain in the archive.')))return;unlink.disabled=true;try{await setLink(r.id,target,'remove');await refreshEditorLinks();refreshDiaryLinks()}catch(e){alert(e.message);unlink.disabled=false}});card.append(unlink);editorPanel.append(card)
+  }
+ }catch(e){if(token===editorRenderToken)editorPanel.append(node('small',t('Audio non disponibile: ','Audio unavailable: ')+e.message))}
+}
+let diaryRenderToken=0;
+async function refreshDiaryLinks(){
+ const token=++diaryRenderToken,container=document.getElementById('letters');for(const n of container.querySelectorAll('.vmDiaryAudioButton'))n.remove();const b=db.books[book];if(!b)return;
+ try{normalizeSync(db);await dbReady;const a=await reqResult(database.transaction('audio').objectStore('audio').getAll());if(token!==diaryRenderToken||db.books[book]!==b)return;const sections=[...container.children];b.letters.forEach((l,i)=>{const target={bookId:b.sid,letterId:l.sid,bookName:b.name,title:l.title||t('Senza titolo','Untitled'),date:l.date},count=a.filter(r=>linksOf(r).some(k=>linkMatches(k,target))).length;if(!count||!sections[i])return;const button=btn('♫ '+t('Ricordi vocali','Voice memories')+' ('+count+')',async()=>{await show(target)});button.className='vmDiaryAudioButton';button.addEventListener('click',e=>e.stopPropagation());sections[i].append(button)})}catch(e){console.warn('Voice links:',e)}
+}
+window.LFTVoiceLinks=Object.freeze({refreshEditor:refreshEditorLinks,refreshDiary:refreshDiaryLinks,async forLetter(bookId,letterId){await dbReady;const all=await reqResult(database.transaction('audio').objectStore('audio').getAll());return all.flatMap(r=>{const link=linksOf(r).find(k=>k.bookId===bookId&&k.letterId===letterId);return link?[{id:r.id,title:r.title,created:r.created,duration:r.duration,transcript:link.includeTranscript?r.transcript||'':'',filename:r.filename,blob:r.blob}]:[]})}});
+new MutationObserver(()=>refreshEditorLinks()).observe(document.getElementById('editor'),{attributes:true,attributeFilter:['hidden']});
+new MutationObserver(()=>refreshDiaryLinks()).observe(document.getElementById('letters'),{childList:true});
+
 // Encrypted backup interface: binary audio is encoded only inside the encrypted payload.
 function bytes64(bytes){let chunks=[];for(let i=0;i<bytes.length;i+=24576)chunks.push(btoa(String.fromCharCode(...bytes.subarray(i,i+24576))));return chunks.join('')}
 function from64(text){if(typeof text!=='string'||text.length%4!==0||!/^[A-Za-z0-9+/]*={0,2}$/.test(text))throw Error('Invalid audio encoding');const raw=atob(text),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);return bytes}
@@ -123,7 +208,7 @@ function validateVoiceSnapshot(x){
  if(!x||x.version!==1||!Array.isArray(x.folders)||!Array.isArray(x.audio)||!Array.isArray(x.usedTranscripts)||!x.usedTranscripts.every(validId))throw Error('Invalid voice backup');
  const folderIds=new Set(),audioIds=new Set();
  const f=x.folders.map(a=>{if(!a||!validId(a.id)||typeof a.name!=='string'||!a.name.trim()||folderIds.has(a.id)||a.id==='all')throw Error('Invalid voice folder');folderIds.add(a.id);return {id:a.id,name:a.name}});
- const a=x.audio.map(a=>{if(!a||!validId(a.id)||audioIds.has(a.id)||typeof a.title!=='string'||typeof a.filename!=='string'||!Number.isFinite(a.created)||!Number.isFinite(a.duration)||a.duration<0||typeof a.mime!=='string'||(a.folderId!==undefined&&typeof a.folderId!=='string'))throw Error('Invalid voice recording');audioIds.add(a.id);for(const field of ['transcript','previousTranscript','transcriptModel','previousTranscriptModel'])if(a[field]!==undefined&&typeof a[field]!=='string')throw Error('Invalid transcript metadata');const {base64,mime, ...meta}=a;const bytes=from64(base64);if(!bytes.length)throw Error('Empty voice recording');return {...meta,folderId:folderIds.has(a.folderId)?a.folderId:'',blob:new Blob([bytes],{type:mime})}});
+ const a=x.audio.map(a=>{if(!a||!validId(a.id)||audioIds.has(a.id)||typeof a.title!=='string'||typeof a.filename!=='string'||!Number.isFinite(a.created)||!Number.isFinite(a.duration)||a.duration<0||typeof a.mime!=='string'||(a.folderId!==undefined&&typeof a.folderId!=='string'))throw Error('Invalid voice recording');audioIds.add(a.id);for(const field of ['transcript','previousTranscript','transcriptModel','previousTranscriptModel'])if(a[field]!==undefined&&typeof a[field]!=='string')throw Error('Invalid transcript metadata');if(a.letterLinks!==undefined&&(!Array.isArray(a.letterLinks)||!a.letterLinks.every(k=>k&&validId(k.bookId)&&validId(k.letterId)&&typeof k.includeTranscript==='boolean')))throw Error('Invalid letter links');const {base64,mime, ...meta}=a;const bytes=from64(base64);if(!bytes.length)throw Error('Empty voice recording');return {...meta,folderId:folderIds.has(a.folderId)?a.folderId:'',blob:new Blob([bytes],{type:mime})}});
  return {folders:f,audio:a,usedTranscripts:x.usedTranscripts};
 }
 async function digest(blob){const hash=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());return Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')}
@@ -159,8 +244,8 @@ async function restoreVoiceSnapshot(prepared){
  }finally{busy=false}
 }
 window.LFTVoiceBackup=Object.freeze({snapshot:voiceSnapshot,validate:validateVoiceSnapshot,restore:restoreVoiceSnapshot});
-async function show(){if(dialog.open||busy)return;dialog.showModal();dialog.scrollTop=0;busy=true;draw();try{await load()}catch(e){fail(e)}finally{busy=false;draw()}}
-dialog.addEventListener('close',()=>{if(recorder?.state==='recording')recorder.stop();clearURLs()});
-new MutationObserver(()=>{if(!dialog.open)draw()}).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+async function show(target=null){if(dialog.open||busy)return;letterMode=target;if(target)currentFolder='all';dialog.showModal();dialog.scrollTop=0;busy=true;draw();try{await load()}catch(e){fail(e)}finally{busy=false;draw()}}
+dialog.addEventListener('close',()=>{letterMode=null;if(recorder?.state==='recording')recorder.stop();clearURLs();refreshEditorLinks();refreshDiaryLinks()});
+new MutationObserver(()=>{if(!dialog.open)draw();refreshEditorLinks();refreshDiaryLinks()}).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
 draw();
 })();
