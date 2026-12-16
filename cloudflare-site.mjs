@@ -46,3 +46,12 @@ addMetadata('home.html', [
   `<link rel="canonical" href="${homepage}">`,
   '<meta name="description" content="Con Letters for Tomorrow scrivi lettere a mano, aggiungi foto e raccogli i tuoi ricordi in un diario personale da rileggere, regalare o esportare in PDF.">',
 ]);
+
+// These public pages live outside Capacitor's www directory in the repository.
+for (const filename of ['tester.html', 'tester-share.png']) {
+  const page = new URL(filename, output);
+  copyFileSync(new URL('./site/' + filename, import.meta.url), page);
+  if (process.env.WORKERS_CI === '1') {
+    copyFileSync(page, new URL(filename, assets));
+  }
+}
