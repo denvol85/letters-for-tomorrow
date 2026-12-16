@@ -1,8 +1,11 @@
 {
   "name": "letters-for-tomorrow",
   "compatibility_date": "2026-12-12",
+  "build": {
+    "command": "node cloudflare-site.mjs"
+  },
   "assets": {
-    "directory": "./www"
+    "directory": "./.wrangler/public-site"
   },
   "workers_dev": true
 }
