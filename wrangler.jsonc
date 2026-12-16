@@ -5,8 +5,13 @@
     "command": "node cloudflare-site.mjs"
   },
   "assets": {
-    "directory": "./.wrangler/public-site"
+    "directory": "./.wrangler/public-site",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/api/voice-file"
+    ]
   },
   "workers_dev": true,
-  "previews": {}
+  "previews": {},
+  "main": "voice-relay.mjs"
 }
