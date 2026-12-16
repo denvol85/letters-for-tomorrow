@@ -9,17 +9,29 @@ cpSync(assets, output, { recursive: true });
 const verification = '<meta name="google-site-verification" content="GwnyXqT_qpj60nalN3oPkshZ8mM_38Nb7yrZSTIyJUE" />';
 const homepage = 'https://letters-for-tomorrow.denise-vollaro1.workers.dev/home';
 
-// Both pages declare the charset first in their head (implicit on the journal).
+// Verification must work on the original HTTP response, before any HTML parser repairs it.
 // Search Console checks the page at the exact URL prefix, which can be / or /home.
 function addMetadata(filename, tags) {
   const page = new URL(filename, output);
-  const html = readFileSync(page, 'utf8');
-  if (html.includes(verification)) return;
-  const charset = '<meta charset="utf-8">';
-  if (!html.includes(charset) || html.includes('name="google-site-verification"')) {
-    throw new Error(`Check the verification metadata for ${filename}`);
+  let html = readFileSync(page, 'utf8');
+
+  // The original journal omits optional head and body tags. Make both explicit
+  // in Cloudflare's copy so a verifier reading raw HTML sees the same structure.
+  if (filename === 'index.html' && !/<head\b/i.test(html)) {
+    html = html.replace(/(<html\b[^>]*>)(?=\s*<meta\b)/i, '$1<head>')
+      .replace(/<\/style>(?=\s*<main\b)/i, '$&</head><body>')
+      .replace(/<\/html>\s*$/i, '</body>$&');
   }
-  writeFileSync(page, html.replace(charset, [charset, ...tags].join('\n')));
+  const charset = '<meta charset="utf-8">';
+  if (!html.includes(verification)) {
+    html = html.replace(charset, [charset, ...tags].join('\n'));
+  }
+
+  const head = html.match(/<head\b[^>]*>([\s\S]*?)<\/head>\s*<body\b/i)?.[1];
+  if (!head?.includes(verification) || (html.match(/name="google-site-verification"/g) || []).length !== 1) {
+    throw new Error('Expected exactly one verification tag in the explicit head of ' + filename);
+  }
+  writeFileSync(page, html);
 
   // The dashboard passes --assets=./www, overriding Wrangler's directory.
   // Mirror the metadata only in the disposable Workers Builds checkout.
