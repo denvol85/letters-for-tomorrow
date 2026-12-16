@@ -1,18 +1,20 @@
 /* Preview: model and WASM served from this origin; browser-compatible JS module from pinned CDN. PCM stays in the worker. */
 let engine=null, loading=null, failedResource='', manifestPromise=null, activeModel='base';
 const rawFetch=self.fetch.bind(self);
-const runtimeBase=new URL('/vm-model-base-v2/runtime/',self.location.origin);
-let base=new URL('/vm-model-base-v2/',self.location.origin),modelBase=new URL('Xenova/whisper-base/',base);
+// Android's packaged WebView has no bundled model weights. Fetch only public static assets from the test deployment.
+const modelOrigin=self.location.hostname==='localhost'?'https://voice-memories-test-letters-for-tomorrow.denise-vollaro1.workers.dev':self.location.origin;
+const runtimeBase=new URL('/vm-model-base-v2/runtime/',modelOrigin);
+let base=new URL('/vm-model-base-v2/',modelOrigin),modelBase=new URL('Xenova/whisper-base/',base);
 self.fetch=async(input,init)=>{
  const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url,self.location.href);
  const safe=url.origin+url.pathname;
  try{
   if(url.origin===modelBase.origin&&url.pathname.startsWith(modelBase.pathname)&&url.pathname.endsWith('.onnx')){
-   if(!manifestPromise)manifestPromise=rawFetch(new URL('manifest.json',base)).then(r=>{if(!r.ok)throw Error('Model manifest HTTP '+r.status);return r.json()});
+   if(!manifestPromise)manifestPromise=rawFetch(new URL('manifest.json',base),{credentials:'omit',referrerPolicy:'no-referrer'}).then(r=>{if(!r.ok)throw Error('Model manifest HTTP '+r.status);return r.json()});
    const manifest=await manifestPromise;
    const file=url.pathname.slice(modelBase.pathname.length),entry=manifest[file];
    if(entry){
-    const body=new ReadableStream({async start(controller){try{for(const part of entry.parts){const res=await rawFetch(new URL(part,modelBase));if(!res.ok)throw Error('Model part HTTP '+res.status+' '+part);const reader=res.body.getReader();for(;;){const {done,value}=await reader.read();if(done)break;controller.enqueue(value)}}controller.close()}catch(e){controller.error(e)}}});
+    const body=new ReadableStream({async start(controller){try{for(const part of entry.parts){const res=await rawFetch(new URL(part,modelBase),{credentials:'omit',referrerPolicy:'no-referrer'});if(!res.ok)throw Error('Model part HTTP '+res.status+' '+part);const reader=res.body.getReader();for(;;){const {done,value}=await reader.read();if(done)break;controller.enqueue(value)}}controller.close()}catch(e){controller.error(e)}}});
     return new Response(body,{status:200,headers:{'Content-Type':'application/octet-stream','Content-Length':String(entry.size)}});
    }
   }
@@ -24,7 +26,7 @@ self.onmessage=async({data})=>{
  let stage='runtime';failedResource='';
  try{
   const requested=data.model==='small'?'small':'base';
-  if(requested!==activeModel){if(engine)await engine.dispose();engine=null;loading=null;manifestPromise=null;activeModel=requested;base=new URL(requested==='small'?'/vm-model-small-v1/':'/vm-model-base-v2/',self.location.origin);modelBase=new URL('Xenova/whisper-'+requested+'/',base)}
+  if(requested!==activeModel){if(engine)await engine.dispose();engine=null;loading=null;manifestPromise=null;activeModel=requested;base=new URL(requested==='small'?'/vm-model-small-v1/':'/vm-model-base-v2/',modelOrigin);modelBase=new URL('Xenova/whisper-'+requested+'/',base)}
   if(!engine){
    self.postMessage({type:'loading'});
    if(!loading)loading=(async()=>{
