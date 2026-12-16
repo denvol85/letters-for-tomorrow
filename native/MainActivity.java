@@ -65,11 +65,11 @@ public class MainActivity extends BridgeActivity {
  private volatile String driveToken; private boolean driveBusy=false;
  private void driveEvent(String type,String value){runOnUiThread(()->getBridge().getWebView().evaluateJavascript("window.driveEvent&&window.driveEvent("+org.json.JSONObject.quote(type)+","+org.json.JSONObject.quote(value)+")",null));}
  private void authorized(com.google.android.gms.auth.api.identity.AuthorizationResult r){driveToken=r.getAccessToken();driveEvent("connected","");}
- private void authorizeDrive(){com.google.android.gms.auth.api.identity.AuthorizationRequest req=com.google.android.gms.auth.api.identity.AuthorizationRequest.builder().setRequestedScopes(java.util.Collections.singletonList(new com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.file"))).build();com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).authorize(req).addOnSuccessListener(r->{if(r.hasResolution()){try{startIntentSenderForResult(r.getPendingIntent().getIntentSender(),503,null,0,0,0);}catch(Exception e){driveEvent("error","Authorization failed");}}else authorized(r);}).addOnFailureListener(e->driveEvent("error","Google authorization failed"));}
+ private void authorizeDrive(){com.google.android.gms.auth.api.identity.AuthorizationRequest req=com.google.android.gms.auth.api.identity.AuthorizationRequest.builder().setRequestedScopes(java.util.Arrays.asList(new com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.file"),new com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.appdata"))).build();com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).authorize(req).addOnSuccessListener(r->{if(r.hasResolution()){try{startIntentSenderForResult(r.getPendingIntent().getIntentSender(),503,null,0,0,0);}catch(Exception e){driveEvent("error","Authorization failed");}}else authorized(r);}).addOnFailureListener(e->driveEvent("error","Google authorization failed"));}
  private String freshDriveToken(boolean invalidate) throws Exception {
  String old=driveToken;
  if(invalidate && old!=null) com.google.android.gms.auth.GoogleAuthUtil.clearToken(this,old);
- com.google.android.gms.auth.api.identity.AuthorizationRequest req=com.google.android.gms.auth.api.identity.AuthorizationRequest.builder().setRequestedScopes(java.util.Collections.singletonList(new com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.file"))).build();
+ com.google.android.gms.auth.api.identity.AuthorizationRequest req=com.google.android.gms.auth.api.identity.AuthorizationRequest.builder().setRequestedScopes(java.util.Arrays.asList(new com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.file"),new com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.appdata"))).build();
  com.google.android.gms.auth.api.identity.AuthorizationResult result=com.google.android.gms.tasks.Tasks.await(com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).authorize(req),30,java.util.concurrent.TimeUnit.SECONDS);
  if(result.hasResolution()||result.getAccessToken()==null)throw new java.io.IOException("Reconnect Google Drive / Ricollega Google Drive");
  return driveToken=result.getAccessToken();
@@ -163,7 +163,44 @@ public class MainActivity extends BridgeActivity {
    return link;
   }catch(Exception e){if(id!=null&&id.matches("[A-Za-z0-9_-]+"))try{driveRequest(base+id,"DELETE",null,null);}catch(Exception ignored){}throw e;}
  }
+ // Recovery keys live only in the authenticated account's hidden appDataFolder.
+ // No password or journal is saved in this vault. Existing keys are immutable.
+ private String recoveryKeyRead(String id)throws Exception{
+  if(!id.matches("[A-Za-z0-9_-]{10,150}"))throw new java.io.IOException("Invalid recovery key ID");
+  String base="https://www.googleapis.com/drive/v3/files/"+id;
+  org.json.JSONObject meta=new org.json.JSONObject(driveRequest(base+"?fields=id,spaces,appProperties,trashed","GET",null,null));
+  if(meta.optBoolean("trashed")||!meta.optJSONArray("spaces").toString().contains("\"appDataFolder\"")||!"1".equals(meta.getJSONObject("appProperties").optString("lftRecoveryKey")))throw new java.io.IOException("Recovery key not available in this account");
+  org.json.JSONObject data=new org.json.JSONObject(driveRequest(base+"?alt=media","GET",null,null));
+  String raw=data.getString("key");
+  if(data.optInt("version")!=1||android.util.Base64.decode(raw,android.util.Base64.NO_WRAP).length!=32)throw new java.io.IOException("Invalid recovery key");
+  return new org.json.JSONObject().put("id",id).put("key",raw).toString();
+ }
+ private String recoveryKeyForDevice(String device)throws Exception{
+  if(!device.matches("[A-Za-z0-9_-]{1,100}"))throw new java.io.IOException("Invalid device");
+  String query="trashed = false and appProperties has { key='lftRecoveryKey' and value='1' } and appProperties has { key='device' and value='"+device+"' }";
+  String base="https://www.googleapis.com/drive/v3/files";
+  org.json.JSONArray files=new org.json.JSONObject(driveRequest(base+"?spaces=appDataFolder&q="+java.net.URLEncoder.encode(query,"UTF-8")+"&fields=files(id)&pageSize=100","GET",null,null)).getJSONArray("files");
+  if(files.length()>0)return recoveryKeyRead(files.getJSONObject(0).getString("id"));
+  byte[] bytes=new byte[32];new java.security.SecureRandom().nextBytes(bytes);
+  String raw=android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP);java.util.Arrays.fill(bytes,(byte)0);
+  String boundary="lft_"+java.util.UUID.randomUUID();
+  String meta=new org.json.JSONObject().put("name","lft-recovery-key-"+device+".json").put("parents",new org.json.JSONArray().put("appDataFolder")).put("appProperties",new org.json.JSONObject().put("lftRecoveryKey","1").put("device",device)).toString();
+  String data=new org.json.JSONObject().put("version",1).put("key",raw).toString();
+  String body="--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+meta+"\r\n--"+boundary+"\r\nContent-Type: application/json\r\n\r\n"+data+"\r\n--"+boundary+"--\r\n";
+  String id=new org.json.JSONObject(driveRequest("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id","POST",body,"multipart/related; boundary="+boundary)).getString("id");
+  return recoveryKeyRead(id);
+ }
+ private void recoveryEvent(String request,String value,String error){runOnUiThread(()->getBridge().getWebView().evaluateJavascript("window.lftRecoveryResult&&window.lftRecoveryResult("+org.json.JSONObject.quote(request)+","+org.json.JSONObject.quote(value)+","+org.json.JSONObject.quote(error)+")",null));}
  public class DiaryDrive {
+ @JavascriptInterface public boolean supportsRecovery(){return true;}
+ @JavascriptInterface public void recoveryKey(String request,String id,boolean create){runOnUiThread(()->{
+  if(!request.matches("[A-Za-z0-9_-]{1,80}")||!shareUnlocked()||driveBusy||driveToken==null){recoveryEvent(request,"","Google Drive not ready");return;}
+  driveBusy=true;new Thread(()->{
+   String value="",error="";try{value=create?recoveryKeyForDevice(id):recoveryKeyRead(id);}catch(Exception e){error="Recovery key unavailable. Check the original Google account and reconnect Drive.";}
+   final String v=value,msg=error;runOnUiThread(()->{driveBusy=false;if(!shareUnlocked())recoveryEvent(request,"","Unlock the app");else recoveryEvent(request,v,msg);});
+  },"lft-recovery-key").start();
+ });}
+
  @JavascriptInterface public boolean supportsVoiceQr(){return true;}
  @JavascriptInterface public boolean beginVoiceQr(String request,String name,String mime,long size,boolean protect){synchronized(MainActivity.this){
   if(qrTemp!=null||qrUploading||driveToken==null||!shareUnlocked()||!request.matches("[A-Za-z0-9_-]{1,80}")||size<1||size>QR_MAX)return false;
@@ -187,7 +224,7 @@ public class MainActivity extends BridgeActivity {
  @JavascriptInterface public boolean rememberPassword(String password){try{javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");c.init(javax.crypto.Cipher.ENCRYPT_MODE,backupKey());String v=android.util.Base64.encodeToString(c.getIV(),2)+":"+android.util.Base64.encodeToString(c.doFinal(password.getBytes(java.nio.charset.StandardCharsets.UTF_8)),2);return getPreferences(MODE_PRIVATE).edit().putString("drivePassword",v).commit();}catch(Exception e){return false;}}
  @JavascriptInterface public String savedPassword(){try{if(protectedDiary()&&!unlocked)return "";String v=getPreferences(MODE_PRIVATE).getString("drivePassword","");if(v.isEmpty())return "";String[] a=v.split(":");javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");c.init(javax.crypto.Cipher.DECRYPT_MODE,backupKey(),new javax.crypto.spec.GCMParameterSpec(128,android.util.Base64.decode(a[0],2)));return new String(c.doFinal(android.util.Base64.decode(a[1],2)),java.nio.charset.StandardCharsets.UTF_8);}catch(Exception e){return "";}}
  @JavascriptInterface public void forgetPassword(){getPreferences(MODE_PRIVATE).edit().remove("drivePassword").apply();}
- @JavascriptInterface public void reconnect(){runOnUiThread(()->{com.google.android.gms.auth.api.identity.AuthorizationRequest req=com.google.android.gms.auth.api.identity.AuthorizationRequest.builder().setRequestedScopes(java.util.Collections.singletonList(new com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.file"))).build();com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(MainActivity.this).authorize(req).addOnSuccessListener(r->{if(!r.hasResolution())authorized(r);else driveEvent("error","Reconnect Google Drive");}).addOnFailureListener(e->driveEvent("error","Reconnect Google Drive"));});}
+ @JavascriptInterface public void reconnect(){runOnUiThread(()->{com.google.android.gms.auth.api.identity.AuthorizationRequest req=com.google.android.gms.auth.api.identity.AuthorizationRequest.builder().setRequestedScopes(java.util.Arrays.asList(new com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.file"),new com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.appdata"))).build();com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(MainActivity.this).authorize(req).addOnSuccessListener(r->{if(!r.hasResolution())authorized(r);else driveEvent("error","Reconnect Google Drive");}).addOnFailureListener(e->driveEvent("error","Reconnect Google Drive"));});}
 
  @JavascriptInterface public void connect(){runOnUiThread(()->authorizeDrive());}
  @JavascriptInterface public void disconnect(){driveToken=null;driveEvent("disconnected","");}
