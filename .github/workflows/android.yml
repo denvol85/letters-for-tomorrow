@@ -45,6 +45,8 @@ jobs:
             ET.SubElement(root,'uses-permission',{permission:'com.android.vending.BILLING'})
           if not any(x.get(permission)=='android.permission.RECORD_AUDIO' for x in root.findall('uses-permission')):
             ET.SubElement(root,'uses-permission',{permission:'android.permission.RECORD_AUDIO'})
+          if not any(x.get(permission)=='android.permission.MODIFY_AUDIO_SETTINGS' for x in root.findall('uses-permission')):
+            ET.SubElement(root,'uses-permission',{permission:'android.permission.MODIFY_AUDIO_SETTINGS'})
           queries=root.find('queries')
           if queries is None:
             queries=ET.SubElement(root,'queries')
