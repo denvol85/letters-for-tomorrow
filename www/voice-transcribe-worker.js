@@ -1,8 +1,8 @@
 /* Preview: model and WASM served from this origin; browser-compatible JS module from pinned CDN. PCM stays in the worker. */
-let engine=null, loading=null, failedResource='', manifestPromise=null;
+let engine=null, loading=null, failedResource='', manifestPromise=null, activeModel='base';
 const rawFetch=self.fetch.bind(self);
-const base=new URL('/vm-model-base-v2/',self.location.origin);
-const modelBase=new URL('Xenova/whisper-base/',base);
+const runtimeBase=new URL('/vm-model-base-v2/runtime/',self.location.origin);
+let base=new URL('/vm-model-base-v2/',self.location.origin),modelBase=new URL('Xenova/whisper-base/',base);
 self.fetch=async(input,init)=>{
  const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url,self.location.href);
  const safe=url.origin+url.pathname;
@@ -23,14 +23,16 @@ self.onmessage=async({data})=>{
  if(data.type!=='transcribe')return;
  let stage='runtime';failedResource='';
  try{
+  const requested=data.model==='small'?'small':'base';
+  if(requested!==activeModel){if(engine)await engine.dispose();engine=null;loading=null;manifestPromise=null;activeModel=requested;base=new URL(requested==='small'?'/vm-model-small-v1/':'/vm-model-base-v2/',self.location.origin);modelBase=new URL('Xenova/whisper-'+requested+'/',base)}
   if(!engine){
    self.postMessage({type:'loading'});
    if(!loading)loading=(async()=>{
     const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1');
     env.allowLocalModels=true;env.allowRemoteModels=false;env.localModelPath=base.href;env.useBrowserCache=true;
-    if(env.backends?.onnx?.wasm){env.backends.onnx.wasm.numThreads=1;env.backends.onnx.wasm.proxy=false;env.backends.onnx.wasm.wasmPaths=new URL('runtime/',base).href}
+    if(env.backends?.onnx?.wasm){env.backends.onnx.wasm.numThreads=1;env.backends.onnx.wasm.proxy=false;env.backends.onnx.wasm.wasmPaths=runtimeBase.href}
     stage='model';self.postMessage({type:'model'});
-    return pipeline('automatic-speech-recognition','Xenova/whisper-base',{device:'wasm',dtype:'q8',progress_callback:p=>{if(p.status==='progress'&&Number.isFinite(p.progress))self.postMessage({type:'progress',percent:Math.round(p.progress)})}});
+    return pipeline('automatic-speech-recognition','Xenova/whisper-'+activeModel,{device:'wasm',dtype:'q8',progress_callback:p=>{if(p.status==='progress'&&Number.isFinite(p.progress))self.postMessage({type:'progress',percent:Math.round(p.progress)})}});
    })();
    try{engine=await loading}catch(e){loading=null;throw e}
   }
