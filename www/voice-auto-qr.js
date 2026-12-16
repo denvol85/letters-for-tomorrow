@@ -1,0 +1,98 @@
+/* QR export creates separate copies only after explicit consent. */
+(()=>{
+'use strict';
+const t=(a,b)=>document.documentElement.lang==='en'?b:a;
+const make=(tag,txt='')=>{const n=document.createElement(tag);n.textContent=txt;return n};
+const max=64*1024*1024;
+let pending=null;
+window.lftQrUploadResult=(id,url,error)=>{
+ if(!pending||pending.id!==id)return;
+ const p=pending;pending=null;clearTimeout(p.timer);
+ if(error)p.reject(Error(error));else p.resolve(url);
+};
+function b64(bytes){let s='';for(let i=0;i<bytes.length;i+=24576)s+=String.fromCharCode(...bytes.subarray(i,i+24576));return btoa(s)}
+const types={opus:'audio/ogg',ogg:'audio/ogg',oga:'audio/ogg',m4a:'audio/mp4',mp3:'audio/mpeg',wav:'audio/wav',webm:'audio/webm',aac:'audio/aac',amr:'audio/amr',flac:'audio/flac',mp4:'audio/mp4', '3gp':'audio/3gpp'};
+function extension(r){return (r.filename||'').split('.').pop().toLowerCase()}
+function audioType(r){const type=(r.blob.type||'').split(';')[0].toLowerCase();return /^audio\/[a-z0-9.+-]+$/.test(type)?type:types[extension(r)]||''}
+function safe(s){return String(s||'voice').replace(/[^\p{L}\p{N} _.-]/gu,'_').replace(/^[. ]+|[. ]+$/g,'').slice(0,70)||'voice'}
+async function upload(r,protect,password){
+ if(r.blob.size>max)throw Error(t('Audio superiore a 64 MB.','Audio exceeds 64 MB.'));
+ const audioMime=audioType(r);if(!audioMime)throw Error(t('Formato audio non riconosciuto.','Unsupported audio format.'));
+ const mime=protect?'application/octet-stream':audioMime;
+ const blob=protect?await window.LFTVoiceLock.encrypt(new Blob([r.blob],{type:audioMime}),password):r.blob;
+ const id=crypto.randomUUID(),bridge=window.AndroidDrive;
+ const ext=protect?'lftaudio':(types[extension(r)]?extension(r):Object.keys(types).find(k=>types[k]===mime)||'audio');
+ const name=(protect?'Ricordo-protetto':safe(r.title))+'-'+id.slice(0,8)+'.'+ext;
+ if(!bridge.beginVoiceQr(id,name,mime,blob.size,protect))throw Error(t('Google Drive non disponibile.','Google Drive unavailable.'));
+ try{
+  for(let off=0;off<blob.size;off+=196608){
+   const bytes=new Uint8Array(await blob.slice(off,off+196608).arrayBuffer());
+   if(!bridge.appendVoiceQr(id,b64(bytes)))throw Error(t('Preparazione file non riuscita.','File preparation failed.'));
+  }
+  return await new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>{if(pending?.id===id){pending=null;reject(Error(t('Tempo di caricamento esaurito. Controlla Drive.','Upload timed out. Check Drive.')))}},300000);
+   pending={id,resolve,reject,timer};
+   if(!bridge.finishVoiceQr(id)){clearTimeout(timer);pending=null;reject(Error(t('Caricamento non avviato.','Upload not started.')))}
+  });
+ }finally{bridge.cancelVoiceQr(id)}
+}
+async function prepare(linked){
+ const records=new Map();for(const list of linked.values())for(const r of list)records.set(r.id,r);
+ if(!records.size)return {protected:false,plain:false};
+ if(!driveConnected)return confirm(t('Google Drive non collegato. Esportare senza QR?','Google Drive not connected. Export without QR codes?'))?{protected:false,plain:false}:null;
+ const d=make('dialog');d.style.cssText='max-width:min(92vw,460px);width:100%;max-height:85dvh;overflow:auto;background:#fffcf6;color:#414b40;border:1px solid #c9c8b9;border-radius:16px;padding:20px;box-sizing:border-box';
+ const heading=make('h2',t('QR dei ricordi vocali','Voice memory QR codes'));
+ const description=make('p',t('Genera un QR per tutti gli audio collegati ('+records.size+'). Le copie saranno salvate nel tuo Google Drive.','Generate a QR for all linked recordings ('+records.size+'). Copies will be stored in your Google Drive.'));
+ const form=make('form'),fields=make('div'),pw=make('input'),repeat=make('input'),hint=make('small'),warning=make('p'),start=make('button',t('Esporta','Export')),cancel=make('button',t('Annulla','Cancel')),progress=make('p');
+ const radios={};
+ for(const [key,label] of [['protected',t('Con password (consigliato)','With password (recommended)')],['plain',t('Senza password','Without password')],['none',t('Senza QR','Without QR codes')]]){
+  const l=make('label'),input=make('input');input.type='radio';input.name='qrMode';input.value=key;input.checked=key==='protected';l.style.cssText='display:flex;align-items:center;gap:8px;padding:12px;border:1px solid #d5d9ce;border-radius:10px;margin:6px 0';l.append(input,document.createTextNode(label));radios[key]=input;form.append(l);
+ }
+ function passwordField(input,label){
+  const l=make('label',label),row=make('div'),toggle=make('button','◉');input.type='password';input.autocomplete='new-password';input.maxLength=1024;input.style.cssText='width:100%;min-width:0';row.style.cssText='display:flex;gap:4px;align-items:center';toggle.type='button';toggle.setAttribute('aria-label',t('Mostra o nascondi password','Show or hide password'));toggle.onclick=()=>{input.type=input.type==='password'?'text':'password'};row.append(input,toggle);l.append(row);fields.append(l);
+ }
+ passwordField(pw,t('Password (almeno 12 caratteri)','Password (at least 12 characters)'));
+ passwordField(repeat,t('Ripeti password','Repeat password'));
+ fields.append(hint);form.append(fields,warning,start,cancel,progress);d.append(heading,description,form);document.body.append(d);
+ start.type='submit';cancel.type='button';progress.setAttribute('role','status');
+ let running=false,result=null,resolveDialog;const resultPromise=new Promise(resolve=>{resolveDialog=resolve});
+ function mode(){return radios.protected.checked?'protected':radios.plain.checked?'plain':'none'}
+ function update(){
+  const protect=mode()==='protected',n=Array.from(pw.value).length;
+  fields.hidden=!protect;
+  hint.textContent=n<12?t(n+'/12 caratteri - ne mancano '+(12-n),n+'/12 characters - '+(12-n)+' remaining'):pw.value===repeat.value?t('✓ Le password coincidono','✓ Passwords match'):t('Le password non coincidono','Passwords do not match');
+  hint.style.color=n>=12&&pw.value===repeat.value?'#38704b':'#a33b32';
+  warning.textContent=protect?t('Solo copie cifrate saranno condivise tramite link. Conserva la password: il recupero via Google non è ancora disponibile.','Only encrypted copies will be link-shared. Keep the password: Google recovery is not available yet.'):mode()==='plain'?t('Chiunque possieda il link o il QR potrà ascoltare e scaricare le copie.','Anyone with the link or QR can listen to and download the copies.'):t('Gli audio restano nell’app.','Audio remains in the app.');
+  start.disabled=running||(protect&&(!window.LFTVoiceLock.passwordOk(pw.value)||pw.value!==repeat.value));
+ }
+ for(const input of [...Object.values(radios),pw,repeat])input.addEventListener('input',update);
+ cancel.onclick=()=>{if(!running)d.close()};d.addEventListener('cancel',e=>{if(running)e.preventDefault()});
+ d.addEventListener('close',()=>{pw.value=repeat.value='';d.remove();resolveDialog(result)},{once:true});
+ form.onsubmit=async e=>{
+  e.preventDefault();if(running||start.disabled)return;
+  const chosen=mode();
+  if(chosen==='none'){result={protected:false,plain:false};d.close();return}
+  const consent=chosen==='protected'?t('Creare nuove copie cifrate condivise tramite link nel tuo Drive? Conserva la password. I PDF già esportati non cambieranno.','Create new link-shared encrypted copies in your Drive? Keep the password. Existing PDFs will not change.'):t('Creare copie NON CIFRATE accessibili a chiunque abbia il link? I PDF già esportati non cambieranno.','Create UNENCRYPTED copies accessible to anyone with the link? Existing PDFs will not change.');
+  if(!confirm(consent))return;
+  running=true;for(const x of form.querySelectorAll('input,button'))x.disabled=true;
+  const urls=new Map();
+  try{
+   let i=0;
+   for(const r of records.values()){
+    progress.textContent=t('Caricamento ricordo ','Uploading memory ')+(++i)+' / '+records.size;
+    const cloud=window.LFTVoiceQR.clean(await upload(r,chosen==='protected',pw.value));
+    if(!cloud)throw Error(t('Link Drive non valido.','Invalid Drive link.'));
+    const url=chosen==='protected'?window.LFTVoiceQR.protectedURL(cloud):cloud;
+    window.LFTVoiceQR.make(url);urls.set(r.id,url);
+   }
+   for(const list of linked.values())for(const r of list){r.qrUrl=urls.get(r.id);r.qrProtected=chosen==='protected'}
+   result={protected:chosen==='protected',plain:chosen==='plain'};d.close();
+  }catch(e){
+   alert(t('Creazione QR non riuscita. Eventuali copie già caricate restano nella cartella Ricordi vocali QR di Drive: puoi eliminarle. ','QR creation failed. Any uploaded copies remain in the Voice QR folder in Drive: you can delete them. ')+e.message);
+   result=null;d.close();
+  }finally{running=false;pw.value=repeat.value=''}
+ };
+ update();d.showModal();return resultPromise;
+}
+window.LFTAutoQR=Object.freeze({prepare});
+})();
