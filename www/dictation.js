@@ -25,7 +25,7 @@ function fits(b,text){
 }
 function commit(q,value){
  if(!valid(q)||!value)return;let rest=commands(value);if(!rest)return;
- if(rest==='\n'){q.block.text+='\n';paint(q);autoSave();return}
+ if(rest==='\n'&&fits(q.block,q.block.text+'\n')){q.block.text+='\n';paint(q);autoSave();return}if(rest==='\n'){collectPages();pages.push('');page=pages.length-1;loadPage();setInlineText(true);const next={...q.block,page,x:5,y:0,width:90,text:'',aligned:true};blocks.push(next);selected=blocks.length-1;q.block=next;drawBlocks();autoSave();return}
  let text=join(q.block.text,rest);
  if(fits(q.block,text)){q.block.text=text;paint(q);autoSave();return}
  // Preserve the entire final phrase: move overflow to a new page appended to the letter.
@@ -69,7 +69,7 @@ function start(){
   const rec=new SR();q.rec=rec;rec.lang=lang.value;rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=1;
   rec.onstart=()=>{if(q===session)state(t('Ti sto ascoltando…','Listening…'))};
   rec.onresult=e=>{if(!valid(q))return;let partial='';for(let i=e.resultIndex;i<e.results.length;i++){const value=e.results[i][0]?.transcript||'';if(e.results[i].isFinal)commit(q,value);else partial=join(partial,value)}paint(q,partial)};
-  rec.onerror=e=>finish(q,speechError(e.error));rec.onend=()=>finish(q);
+  rec.onerror=e=>finish(q,q.stopping?undefined:speechError(e.error));rec.onend=()=>finish(q);
   rec.start()
  }catch(e){finish(q,e.message)}
 }
