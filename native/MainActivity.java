@@ -179,11 +179,12 @@ public class MainActivity extends BridgeActivity {
  private android.speech.SpeechRecognizer dictationRecognizer;
  private String dictationId=null,dictationLanguage="it-IT";
  private boolean dictationStopping=false;
+ private int dictationRetries=0;
  private void dictationEvent(String id,String type,String value){
   getBridge().getWebView().evaluateJavascript("window.lftDictationEvent&&window.lftDictationEvent("+org.json.JSONObject.quote(id)+","+org.json.JSONObject.quote(type)+","+org.json.JSONObject.quote(value)+")",null);
  }
  private void clearDictation(){
-  dictationId=null;dictationStopping=false;
+  dictationId=null;dictationStopping=false;dictationRetries=0;
   android.speech.SpeechRecognizer old=dictationRecognizer;dictationRecognizer=null;
   if(old!=null){try{old.cancel();}catch(Exception ignored){}try{old.destroy();}catch(Exception ignored){}}
  }
@@ -195,7 +196,12 @@ public class MainActivity extends BridgeActivity {
   return values==null||values.isEmpty()?"":values.get(0);
  }
  private String speechError(int e){
-  switch(e){case android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:return "not-allowed";case android.speech.SpeechRecognizer.ERROR_AUDIO:return "audio-capture";case android.speech.SpeechRecognizer.ERROR_NO_MATCH:case android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT:return "no-speech";case android.speech.SpeechRecognizer.ERROR_NETWORK:case android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT:return "network";default:return "Android "+e;}
+  switch(e){case android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:return "not-allowed";case android.speech.SpeechRecognizer.ERROR_AUDIO:return "audio-capture";case android.speech.SpeechRecognizer.ERROR_NO_MATCH:case android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT:return "no-speech";case android.speech.SpeechRecognizer.ERROR_NETWORK:case android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT:return "network";case android.speech.SpeechRecognizer.ERROR_SERVER_DISCONNECTED:return "disconnected";case android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY:return "busy";default:return "Android "+e;}
+ }
+ private void nextDictationCycle(final String id,final android.speech.SpeechRecognizer recognizer,long delay){
+  if(!id.equals(dictationId)||dictationRecognizer!=recognizer)return;
+  dictationRecognizer=null;try{recognizer.destroy();}catch(Exception ignored){}
+  new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->{if(id.equals(dictationId)&&!dictationStopping&&dictationRecognizer==null)startDictationCycle(id);},delay);
  }
  private void startDictationCycle(final String id){
   if(!id.equals(dictationId)||dictationStopping)return;
@@ -210,8 +216,15 @@ public class MainActivity extends BridgeActivity {
     @Override public void onRmsChanged(float rms){}
     @Override public void onBufferReceived(byte[] buffer){}
     @Override public void onEndOfSpeech(){}
-    @Override public void onError(int error){if(current())endDictation(id,dictationStopping?"end":"error",dictationStopping?"":speechError(error));}
-    @Override public void onResults(Bundle b){if(!current())return;String text=recognized(b);if(!text.isEmpty())dictationEvent(id,"final",text);if(dictationStopping||text.isEmpty()){endDictation(id,"end","");return;}new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->{if(id.equals(dictationId)&&!dictationStopping)startDictationCycle(id);},300);}
+    @Override public void onError(int error){
+     if(!current())return;
+     if(dictationStopping){endDictation(id,"end","");return;}
+     if((error==android.speech.SpeechRecognizer.ERROR_SERVER_DISCONNECTED||error==android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY)&&dictationRetries<2){
+      dictationRetries++;dictationEvent(id,"retry","");nextDictationCycle(id,recognizer,700L*dictationRetries);return;
+     }
+     endDictation(id,"error",speechError(error));
+    }
+    @Override public void onResults(Bundle b){if(!current())return;String text=recognized(b);if(!text.isEmpty())dictationEvent(id,"final",text);if(dictationStopping||text.isEmpty()){endDictation(id,"end","");return;}dictationRetries=0;nextDictationCycle(id,recognizer,450);}
     @Override public void onPartialResults(Bundle b){if(current())dictationEvent(id,"partial",recognized(b));}
     @Override public void onEvent(int type,Bundle b){}
    });
