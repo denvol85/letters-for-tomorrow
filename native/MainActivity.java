@@ -12,6 +12,11 @@ public class MainActivity extends BridgeActivity {
  private volatile boolean billingReady=false;
  private volatile boolean productReady=false;
  private volatile String premiumPrice="";
+ private volatile String billingDiagnostic="Google Play: connecting";
+ private String premiumOfferToken="";
+ private boolean billingConnecting=false,productQueryBusy=false;
+ private void billingStatus(String value){billingDiagnostic=value;commerceEvent("billingStatus",value);}
+ private String billingResult(com.android.billingclient.api.BillingResult r){return "Google Play "+r.getResponseCode()+": "+r.getDebugMessage();}
  private static final String PREMIUM_ID="premium_lifetime";
  private void commerceEvent(String type,String value){runOnUiThread(()->getBridge().getWebView().evaluateJavascript("window.commerceEvent&&window.commerceEvent("+org.json.JSONObject.quote(type)+","+org.json.JSONObject.quote(value)+")",null));}
  private void checkPremium(){
@@ -30,39 +35,58 @@ public class MainActivity extends BridgeActivity {
    runOnUiThread(()->{adEntitlementKnown=true;refreshBanner();});
   });
  }
- private void connectBilling(){
-  billingClient=com.android.billingclient.api.BillingClient.newBuilder(this).setListener((result,purchases)->{
-   if(result.getResponseCode()==com.android.billingclient.api.BillingClient.BillingResponseCode.OK&&purchases!=null)checkPremium();
-   else if(result.getResponseCode()!=com.android.billingclient.api.BillingClient.BillingResponseCode.USER_CANCELED)commerceEvent("error","Purchase could not be completed");
-  }).enablePendingPurchases(com.android.billingclient.api.PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()).enableAutoServiceReconnection().build();
-  billingClient.startConnection(new com.android.billingclient.api.BillingClientStateListener(){
-   @Override public void onBillingSetupFinished(com.android.billingclient.api.BillingResult result){
-    if(result.getResponseCode()!=com.android.billingclient.api.BillingClient.BillingResponseCode.OK)return;
-    billingReady=true;
-    java.util.List<com.android.billingclient.api.QueryProductDetailsParams.Product> list=java.util.Collections.singletonList(com.android.billingclient.api.QueryProductDetailsParams.Product.newBuilder().setProductId(PREMIUM_ID).setProductType(com.android.billingclient.api.BillingClient.ProductType.INAPP).build());
-    billingClient.queryProductDetailsAsync(com.android.billingclient.api.QueryProductDetailsParams.newBuilder().setProductList(list).build(),(r,queryResult)->{
-     java.util.List<com.android.billingclient.api.ProductDetails> details=queryResult.getProductDetailsList();
-     if(r.getResponseCode()==com.android.billingclient.api.BillingClient.BillingResponseCode.OK&&details!=null&&!details.isEmpty()){
-      premiumProduct=details.get(0);productReady=true;
-      com.android.billingclient.api.ProductDetails.OneTimePurchaseOfferDetails offer=premiumProduct.getOneTimePurchaseOfferDetails();premiumPrice=offer==null?"":offer.getFormattedPrice();
-      commerceEvent("price",premiumPrice);commerceEvent("ready","true");
-     }else{premiumProduct=null;productReady=false;commerceEvent("ready","false");}
-     checkPremium();
-    });
+ private void queryPremiumProduct(){
+  if(!billingReady||billingClient==null||productQueryBusy)return;
+  productQueryBusy=true;billingStatus("Checking premium_lifetime");
+  java.util.List<com.android.billingclient.api.QueryProductDetailsParams.Product> list=java.util.Collections.singletonList(com.android.billingclient.api.QueryProductDetailsParams.Product.newBuilder().setProductId(PREMIUM_ID).setProductType(com.android.billingclient.api.BillingClient.ProductType.INAPP).build());
+  billingClient.queryProductDetailsAsync(com.android.billingclient.api.QueryProductDetailsParams.newBuilder().setProductList(list).build(),(r,queryResult)->runOnUiThread(()->{
+   productQueryBusy=false;if(adDestroyed)return;
+   java.util.List<com.android.billingclient.api.ProductDetails> details=queryResult.getProductDetailsList();
+   premiumProduct=null;productReady=false;premiumPrice="";premiumOfferToken="";
+   if(r.getResponseCode()==com.android.billingclient.api.BillingClient.BillingResponseCode.OK&&details!=null&&!details.isEmpty()){
+    com.android.billingclient.api.ProductDetails p=details.get(0);
+    com.android.billingclient.api.ProductDetails.OneTimePurchaseOfferDetails offer=p.getOneTimePurchaseOfferDetails();
+    if(offer!=null){premiumProduct=p;premiumPrice=offer.getFormattedPrice();premiumOfferToken=offer.getOfferToken();productReady=true;billingStatus("OK");}
+    else billingStatus("premium_lifetime: no compatible purchase option");
+   }else{
+    String message=billingResult(r);
+    for(com.android.billingclient.api.UnfetchedProduct missing:queryResult.getUnfetchedProductList())message+=" | "+missing.getProductId()+" status "+missing.getStatusCode();
+    billingStatus(message);
    }
-   @Override public void onBillingServiceDisconnected(){/* Billing 8 reconnects when the next API call is made. */}
+   commerceEvent("price",premiumPrice);commerceEvent("ready",productReady?"true":"false");checkPremium();
+  }));
+ }
+ private void connectBilling(){
+  if(adDestroyed||billingConnecting)return;
+  if(billingClient==null)billingClient=com.android.billingclient.api.BillingClient.newBuilder(this).setListener((result,purchases)->{
+   if(result.getResponseCode()==com.android.billingclient.api.BillingClient.BillingResponseCode.OK&&purchases!=null)checkPremium();
+   else if(result.getResponseCode()!=com.android.billingclient.api.BillingClient.BillingResponseCode.USER_CANCELED)billingStatus(billingResult(result));
+  }).enablePendingPurchases(com.android.billingclient.api.PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()).enableAutoServiceReconnection().build();
+  if(billingClient.isReady()){billingReady=true;queryPremiumProduct();return;}
+  billingConnecting=true;
+  billingClient.startConnection(new com.android.billingclient.api.BillingClientStateListener(){
+   @Override public void onBillingSetupFinished(com.android.billingclient.api.BillingResult result){runOnUiThread(()->{
+    billingConnecting=false;if(adDestroyed)return;
+    billingReady=result.getResponseCode()==com.android.billingclient.api.BillingClient.BillingResponseCode.OK;
+    if(billingReady)queryPremiumProduct();else{productReady=false;commerceEvent("ready","false");billingStatus(billingResult(result));}
+   });}
+   @Override public void onBillingServiceDisconnected(){runOnUiThread(()->{billingConnecting=false;billingReady=false;productReady=false;commerceEvent("ready","false");billingStatus("Google Play disconnected");});}
   });
  }
  public class DiaryCommerce {
   @JavascriptInterface public void purchase(){runOnUiThread(()->{
    if(!billingReady||premiumProduct==null){commerceEvent("error","Premium not available in this build");return;}
-   com.android.billingclient.api.BillingFlowParams.ProductDetailsParams product=com.android.billingclient.api.BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(premiumProduct).build();
-   com.android.billingclient.api.BillingResult launched=billingClient.launchBillingFlow(MainActivity.this,com.android.billingclient.api.BillingFlowParams.newBuilder().setProductDetailsParamsList(java.util.Collections.singletonList(product)).build());if(launched.getResponseCode()==com.android.billingclient.api.BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED)checkPremium();else if(launched.getResponseCode()!=com.android.billingclient.api.BillingClient.BillingResponseCode.OK&&launched.getResponseCode()!=com.android.billingclient.api.BillingClient.BillingResponseCode.USER_CANCELED)commerceEvent("error","Purchase could not be completed");
+   com.android.billingclient.api.BillingFlowParams.ProductDetailsParams.Builder productBuilder=com.android.billingclient.api.BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(premiumProduct);
+   if(premiumOfferToken!=null&&!premiumOfferToken.isEmpty())productBuilder.setOfferToken(premiumOfferToken);
+   com.android.billingclient.api.BillingFlowParams.ProductDetailsParams product=productBuilder.build();
+   com.android.billingclient.api.BillingResult launched=billingClient.launchBillingFlow(MainActivity.this,com.android.billingclient.api.BillingFlowParams.newBuilder().setProductDetailsParamsList(java.util.Collections.singletonList(product)).build());if(launched.getResponseCode()==com.android.billingclient.api.BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED)checkPremium();else if(launched.getResponseCode()!=com.android.billingclient.api.BillingClient.BillingResponseCode.OK&&launched.getResponseCode()!=com.android.billingclient.api.BillingClient.BillingResponseCode.USER_CANCELED)billingStatus(billingResult(launched));
   });}
+  @JavascriptInterface public String billingDiagnostic(){return billingDiagnostic;}
+  @JavascriptInterface public void refreshBilling(){runOnUiThread(()->connectBilling());}
   @JavascriptInterface public boolean cachedPremium(){return getPreferences(MODE_PRIVATE).getBoolean("premiumVerifiedOwned",false);}
   @JavascriptInterface public boolean productAvailable(){return productReady;}
   @JavascriptInterface public String formattedPrice(){return premiumPrice;}
-  @JavascriptInterface public void restore(){runOnUiThread(()->{if(billingReady)checkPremium();else commerceEvent("error","Google Play is not available yet");});}
+  @JavascriptInterface public void restore(){runOnUiThread(()->{if(billingReady)checkPremium();else connectBilling();});}
   @JavascriptInterface public void setLibraryVisible(boolean visible){runOnUiThread(()->{if(adLibraryVisible!=visible){adLibraryVisible=visible;refreshBanner();}});}
   @JavascriptInterface public boolean adPrivacyRequired(){return adPrivacyRequired;}
   @JavascriptInterface public void adPrivacyOptions(){runOnUiThread(()->openAdPrivacyOptions());}
