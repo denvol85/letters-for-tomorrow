@@ -19,6 +19,8 @@ jobs:
           java-version: '21'
       - name: Validate embedded JavaScript
         run: node -e "const s=require('fs').readFileSync('www/index.html','utf8'); for(const m of s.matchAll(/<script[^>]*>([\\s\\S]*?)<\\/script>/g)) new Function(m[1]);"
+      - name: Test QR password recovery cryptography
+        run: node tests/voice-lock.test.mjs
       - run: npm install
       - run: npx cap add android
       - run: npx cap sync android
