@@ -25,7 +25,7 @@ async function compatibleWebm(blob,duration){
  if(Number.isFinite(duration)&&duration*SHARE_WAV_RATE*2+44>max)throw tooLong();
  const ctx=new AC();
  try{
-  const decoded=await ctx.decodeAudioData(await blob.arrayBuffer());
+  const decoded=await ctx.decodeAudioData(await window.LFTVoiceLock.readBytes(blob));
   const frames=Math.ceil(decoded.duration*SHARE_WAV_RATE);if(!frames||frames*2+44>max)throw tooLong();
   const off=new Offline(1,frames,SHARE_WAV_RATE),source=off.createBufferSource();source.buffer=decoded;source.connect(off.destination);source.start();
   const mono=(await off.startRendering()).getChannelData(0),parts=[wavHeader(mono.length,SHARE_WAV_RATE)];
@@ -50,7 +50,7 @@ async function upload(r,protect,password,recover=false){
 async function sendStaged(id,blob){const bridge=window.AndroidDrive;
  try{
   for(let off=0;off<blob.size;off+=196608){
-   const bytes=new Uint8Array(await blob.slice(off,off+196608).arrayBuffer());
+   const bytes=new Uint8Array(await window.LFTVoiceLock.readBytes(blob.slice(off,off+196608)));
    if(!bridge.appendVoiceQr(id,b64(bytes)))throw Error(t('Preparazione file non riuscita.','File preparation failed.'));
   }
   return await new Promise((resolve,reject)=>{
