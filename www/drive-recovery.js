@@ -127,7 +127,7 @@ async function read(payload){
   }
   if(!confirm(t('Sostituire i diari locali con questo backup? Gli audio esistenti saranno conservati e uniti.','Replace local diaries with this backup? Existing voice recordings will be preserved and merged.')))return;
   if(!await flushSave())return;if(remote.voice)await window.LFTVoiceBackup.restore(remote.voice);
-  const old=db;db=remote.journal;book=0;
+  const old=db;db=window.LFTTrash.project(normalizeSync(remote.journal));book=0;
   if(!await persist()){db=old;throw Error('Local save failed')}
   render();screen('library');
   if(choice.method==='google'){
