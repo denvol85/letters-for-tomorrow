@@ -99,6 +99,7 @@ async function prepare(linked){
   const consent=chosen==='protected'?t('Creare nuove copie cifrate condivise tramite link nel tuo Drive? Conserva la password. I PDF già esportati non cambieranno.','Create new link-shared encrypted copies in your Drive? Keep the password. Existing PDFs will not change.'):t('Creare copie NON CIFRATE accessibili a chiunque abbia il link? I PDF già esportati non cambieranno.','Create UNENCRYPTED copies accessible to anyone with the link? Existing PDFs will not change.');
   if(!confirm(consent))return;
   running=true;for(const x of form.querySelectorAll('input,button'))x.disabled=true;
+  description.textContent=t('Esportazione in corso. Mantieni l’app aperta in primo piano e non interrompere la connessione: uscire potrebbe impedire il completamento.','Export in progress. Keep the app open in the foreground and stay connected: leaving may interrupt export.');
   const urls=new Map();
   try{
    let cancelled=false;cancel.disabled=false;const oldCancel=cancel.onclick;cancel.onclick=()=>{cancelled=true};
