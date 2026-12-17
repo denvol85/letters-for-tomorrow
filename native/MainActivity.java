@@ -66,6 +66,16 @@ public class MainActivity extends BridgeActivity {
   @JavascriptInterface public void setLibraryVisible(boolean visible){runOnUiThread(()->{if(adLibraryVisible!=visible){adLibraryVisible=visible;refreshBanner();}});}
   @JavascriptInterface public boolean adPrivacyRequired(){return adPrivacyRequired;}
   @JavascriptInterface public void adPrivacyOptions(){runOnUiThread(()->openAdPrivacyOptions());}
+  @JavascriptInterface public boolean adTestMode(){return ADS_TEST_ONLY;}
+  @JavascriptInterface public void resetAdConsentForTest(){runOnUiThread(()->{
+   if(!ADS_TEST_ONLY||adDestroyed)return;
+   if(adConsentBusy){commerceEvent("adPrivacyError","Consent update is still in progress.");return;}
+   removeHomeBanner();
+   if(adConsent==null)adConsent=com.google.android.ump.UserMessagingPlatform.getConsentInformation(MainActivity.this);
+   adConsent.reset();adConsentStarted=false;adConsentUpdated=false;adConsentComplete=false;updateAdPrivacy();
+   commerceEvent("adPrivacyReset","true");
+   refreshBanner();
+  });}
  }
 
  // AdMob: development builds use Google's demo unit exclusively. Never use live ads for testing.
@@ -94,7 +104,7 @@ public class MainActivity extends BridgeActivity {
   adConsent.requestConsentInfoUpdate(this,params,()->{
    if(adDestroyed)return;updateAdPrivacy();adConsentUpdated=true;adConsentBusy=false;
    refreshBanner();
-  },error->{adConsentBusy=false;adConsentComplete=false;updateAdPrivacy();commerceEvent("adStatus","unavailable");});
+  },error->{adConsentBusy=false;adConsentComplete=false;updateAdPrivacy();commerceEvent("adStatus","UMP "+error.getErrorCode()+": "+error.getMessage());});
  }
  private void showRequiredConsent(){
   if(adConsentBusy||adConsentComplete||!mayShowBanner())return;
@@ -102,15 +112,17 @@ public class MainActivity extends BridgeActivity {
   com.google.android.ump.UserMessagingPlatform.loadAndShowConsentFormIfRequired(this,error->{
    adConsentBusy=false;if(adDestroyed)return;updateAdPrivacy();
    adConsentComplete=error==null;
-   if(adConsentComplete)refreshBanner();else{adConsentUpdated=false;commerceEvent("adStatus","unavailable");}
+   if(adConsentComplete)refreshBanner();else{adConsentUpdated=false;commerceEvent("adStatus","UMP "+error.getErrorCode()+": "+error.getMessage());}
   });
  }
  private void openAdPrivacyOptions(){
-  if(adDestroyed||adConsentBusy||adConsent==null||!adPrivacyRequired)return;
+  if(adDestroyed)return;
+  if(adConsentBusy){commerceEvent("adPrivacyError","Consent update is still in progress.");return;}
+  if(adConsent==null||!adPrivacyRequired){commerceEvent("adPrivacyError","Google has not made the privacy form available.");return;}
   removeHomeBanner();adConsentBusy=true;
   com.google.android.ump.UserMessagingPlatform.showPrivacyOptionsForm(this,error->{
    adConsentBusy=false;if(adDestroyed)return;updateAdPrivacy();
-   if(error!=null){commerceEvent("adStatus","unavailable");return;}
+   if(error!=null){adConsentComplete=false;adConsentUpdated=false;adConsentStarted=false;commerceEvent("adPrivacyError","UMP "+error.getErrorCode()+": "+error.getMessage());return;}
    adConsentComplete=true;refreshBanner();
   });
  }
