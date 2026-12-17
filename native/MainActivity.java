@@ -62,7 +62,7 @@ public class MainActivity extends BridgeActivity {
  private static final int EXPORT_ZIP=692;
  private java.io.File pendingZip; private java.io.OutputStream zipStream; private boolean zipPicker=false;
  private synchronized void clearZip(){if(zipStream!=null){try{zipStream.close();}catch(Exception ignored){}zipStream=null;}if(pendingZip!=null){pendingZip.delete();pendingZip=null;}zipPicker=false;}
- private volatile String driveToken; private boolean driveBusy=false;
+ private volatile String driveToken; private volatile boolean driveBusy=false;
  private void driveEvent(String type,String value){runOnUiThread(()->getBridge().getWebView().evaluateJavascript("window.driveEvent&&window.driveEvent("+org.json.JSONObject.quote(type)+","+org.json.JSONObject.quote(value)+")",null));}
  private void authorized(com.google.android.gms.auth.api.identity.AuthorizationResult r){driveToken=r.getAccessToken();driveEvent("connected","");}
  private void authorizeDrive(){com.google.android.gms.auth.api.identity.AuthorizationRequest req=com.google.android.gms.auth.api.identity.AuthorizationRequest.builder().setRequestedScopes(java.util.Arrays.asList(new com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.file"),new com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.appdata"))).build();com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).authorize(req).addOnSuccessListener(r->{if(r.hasResolution()){try{startIntentSenderForResult(r.getPendingIntent().getIntentSender(),503,null,0,0,0);}catch(Exception e){driveEvent("error","Authorization failed");}}else authorized(r);}).addOnFailureListener(e->driveEvent("error","Google authorization failed"));}
@@ -192,6 +192,7 @@ public class MainActivity extends BridgeActivity {
  }
  private void recoveryEvent(String request,String value,String error){runOnUiThread(()->getBridge().getWebView().evaluateJavascript("window.lftRecoveryResult&&window.lftRecoveryResult("+org.json.JSONObject.quote(request)+","+org.json.JSONObject.quote(value)+","+org.json.JSONObject.quote(error)+")",null));}
  public class DiaryDrive {
+ @JavascriptInterface public boolean isDriveBusy(){return driveBusy;}
  @JavascriptInterface public boolean supportsRecovery(){return true;}
  @JavascriptInterface public void recoveryKey(String request,String id,boolean create){runOnUiThread(()->{
   if(!request.matches("[A-Za-z0-9_-]{1,80}")||!shareUnlocked()||driveBusy||driveToken==null){recoveryEvent(request,"","Google Drive not ready");return;}
