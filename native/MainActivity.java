@@ -27,6 +27,7 @@ public class MainActivity extends BridgeActivity {
    }
    getPreferences(MODE_PRIVATE).edit().putBoolean("premiumVerifiedOwned",owned).apply();
    commerceEvent("entitlement",owned?"true":"false");
+   runOnUiThread(()->{adEntitlementKnown=true;refreshBanner();});
   });
  }
  private void connectBilling(){
@@ -62,7 +63,107 @@ public class MainActivity extends BridgeActivity {
   @JavascriptInterface public boolean productAvailable(){return productReady;}
   @JavascriptInterface public String formattedPrice(){return premiumPrice;}
   @JavascriptInterface public void restore(){runOnUiThread(()->{if(billingReady)checkPremium();else commerceEvent("error","Google Play is not available yet");});}
-  @JavascriptInterface public void setLibraryVisible(boolean visible){} // Ads require a consent-aware integration; never show unconsented ads.
+  @JavascriptInterface public void setLibraryVisible(boolean visible){runOnUiThread(()->{if(adLibraryVisible!=visible){adLibraryVisible=visible;refreshBanner();}});}
+  @JavascriptInterface public boolean adPrivacyRequired(){return adPrivacyRequired;}
+  @JavascriptInterface public void adPrivacyOptions(){runOnUiThread(()->openAdPrivacyOptions());}
+ }
+
+ // AdMob: development builds use Google's demo unit exclusively. Never use live ads for testing.
+ private static final String HOME_BANNER_TEST="ca-app-pub-3940256099942544/9214589741";
+ private static final String HOME_BANNER_LIVE="ca-app-pub-9384231748185528/5194001673";
+ private static final boolean ADS_TEST_ONLY=true;
+ private boolean adLibraryVisible=false,adForeground=false,adEntitlementKnown=false,adConsentStarted=false,adConsentUpdated=false,adConsentComplete=false,adConsentBusy=false,adsInitializing=false,adsInitialized=false,adDestroyed=false;
+ private volatile boolean adPrivacyRequired=false;
+ private com.google.android.ump.ConsentInformation adConsent;
+ private com.google.android.gms.ads.AdView homeBanner;
+ private android.view.View bannerReservedView;
+ private int bannerOriginalBottom=0;
+ private long nextBannerAttempt=0;
+ private boolean mayShowBanner(){
+  return !adDestroyed&&adForeground&&adLibraryVisible&&hasWindowFocus()&&adEntitlementKnown&&!getPreferences(MODE_PRIVATE).getBoolean("premiumVerifiedOwned",false)&&(!protectedDiary()||unlocked)&&!authenticating;
+ }
+ private void updateAdPrivacy(){
+  adPrivacyRequired=adConsent!=null&&adConsent.getPrivacyOptionsRequirementStatus()==com.google.android.ump.ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED;
+  commerceEvent("adPrivacy",adPrivacyRequired?"true":"false");
+ }
+ private void requestAdConsent(){
+  if(adConsentStarted||!mayShowBanner())return;
+  adConsentStarted=true;adConsentBusy=true;
+  adConsent=com.google.android.ump.UserMessagingPlatform.getConsentInformation(this);
+  com.google.android.ump.ConsentRequestParameters params=new com.google.android.ump.ConsentRequestParameters.Builder().build();
+  adConsent.requestConsentInfoUpdate(this,params,()->{
+   if(adDestroyed)return;updateAdPrivacy();adConsentUpdated=true;adConsentBusy=false;
+   refreshBanner();
+  },error->{adConsentBusy=false;adConsentComplete=false;updateAdPrivacy();commerceEvent("adStatus","unavailable");});
+ }
+ private void showRequiredConsent(){
+  if(adConsentBusy||adConsentComplete||!mayShowBanner())return;
+  adConsentBusy=true;
+  com.google.android.ump.UserMessagingPlatform.loadAndShowConsentFormIfRequired(this,error->{
+   adConsentBusy=false;if(adDestroyed)return;updateAdPrivacy();
+   adConsentComplete=error==null;
+   if(adConsentComplete)refreshBanner();else{adConsentUpdated=false;commerceEvent("adStatus","unavailable");}
+  });
+ }
+ private void openAdPrivacyOptions(){
+  if(adDestroyed||adConsentBusy||adConsent==null||!adPrivacyRequired)return;
+  removeHomeBanner();adConsentBusy=true;
+  com.google.android.ump.UserMessagingPlatform.showPrivacyOptionsForm(this,error->{
+   adConsentBusy=false;if(adDestroyed)return;updateAdPrivacy();
+   if(error!=null){commerceEvent("adStatus","unavailable");return;}
+   adConsentComplete=true;refreshBanner();
+  });
+ }
+ private void removeHomeBanner(){
+  if(homeBanner!=null){com.google.android.gms.ads.AdView old=homeBanner;homeBanner=null;
+   if(old.getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)old.getParent()).removeView(old);
+   old.destroy();}
+  if(bannerReservedView!=null){
+   android.view.ViewGroup.LayoutParams lp=bannerReservedView.getLayoutParams();
+   if(lp instanceof android.view.ViewGroup.MarginLayoutParams){((android.view.ViewGroup.MarginLayoutParams)lp).bottomMargin=bannerOriginalBottom;bannerReservedView.setLayoutParams(lp);}
+   bannerReservedView=null;
+  }
+ }
+ private void refreshBanner(){
+  if(!mayShowBanner()||adConsentBusy){removeHomeBanner();return;}
+  if(!adConsentStarted){requestAdConsent();return;}
+  if(!adConsentComplete){if(adConsentUpdated&&adConsent!=null)showRequiredConsent();return;}
+  if(adConsent==null||!adConsent.canRequestAds()){removeHomeBanner();return;}
+  if(!adsInitialized){
+   if(!adsInitializing){adsInitializing=true;com.google.android.gms.ads.MobileAds.initialize(this,status->runOnUiThread(()->{adsInitializing=false;adsInitialized=true;refreshBanner();}));}
+   return;
+  }
+  if(homeBanner!=null||android.os.SystemClock.elapsedRealtime()<nextBannerAttempt)return;
+  android.view.View root=findViewById(android.R.id.content);
+  if(!(root instanceof android.widget.FrameLayout)||root.getWidth()<=0)return;
+  android.widget.FrameLayout container=(android.widget.FrameLayout)root;
+  android.view.View content=getBridge().getWebView();
+  while(content.getParent() instanceof android.view.View&&content.getParent()!=container)content=(android.view.View)content.getParent();
+  if(content.getParent()!=container||!(content.getLayoutParams() instanceof android.widget.FrameLayout.LayoutParams))return;
+  int width=(int)((container.getWidth()-container.getPaddingLeft()-container.getPaddingRight())/getResources().getDisplayMetrics().density);
+  if(width<320)return;
+  // Fixed standard height prevents the ad covering content or moving editor controls.
+  com.google.android.gms.ads.AdSize size=com.google.android.gms.ads.AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(this,width);
+  int height=size.getHeightInPixels(this);if(height<=0)return;
+  com.google.android.gms.ads.AdView ad=new com.google.android.gms.ads.AdView(this);
+  ad.setAdUnitId(ADS_TEST_ONLY?HOME_BANNER_TEST:HOME_BANNER_LIVE);ad.setAdSize(size);
+  final android.view.View reserved=content;
+  homeBanner=ad;
+  ad.setAdListener(new com.google.android.gms.ads.AdListener(){
+   @Override public void onAdLoaded(){
+    if(homeBanner!=ad)return;
+    if(!mayShowBanner()||adConsentBusy||!adConsent.canRequestAds()){removeHomeBanner();return;}
+    android.widget.FrameLayout.LayoutParams contentParams=(android.widget.FrameLayout.LayoutParams)reserved.getLayoutParams();
+    bannerOriginalBottom=contentParams.bottomMargin;bannerReservedView=reserved;contentParams.bottomMargin=bannerOriginalBottom+height;reserved.setLayoutParams(contentParams);
+    ad.setVisibility(android.view.View.VISIBLE);
+   }
+   @Override public void onAdFailedToLoad(com.google.android.gms.ads.LoadAdError error){
+    if(homeBanner!=ad)return;nextBannerAttempt=android.os.SystemClock.elapsedRealtime()+60000;removeHomeBanner();
+   }
+  });
+  android.widget.FrameLayout.LayoutParams lp=new android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT,height,android.view.Gravity.BOTTOM|android.view.Gravity.CENTER_HORIZONTAL);
+  ad.setVisibility(android.view.View.GONE);container.addView(ad,lp);
+  ad.loadAd(new com.google.android.gms.ads.AdRequest.Builder().build());
  }
 
  private final int AUTH=501, EXPORT=502;
@@ -489,8 +590,8 @@ public class MainActivity extends BridgeActivity {
   android.content.Intent intent=km.createConfirmDeviceCredentialIntent("Letters for Tomorrow","Unlock your diaries");
   if(intent!=null){authenticating=true;startActivityForResult(intent,AUTH);}
  }
- @Override public void onResume(){super.onResume();lockIfNeeded();checkPremium();}
- @Override public void onStop(){if(dictationId!=null)endDictation(dictationId,"end","");super.onStop();if(!authenticating&&protectedDiary()){unlocked=false;getBridge().getWebView().setVisibility(android.view.View.INVISIBLE);}}
+ @Override public void onResume(){super.onResume();adForeground=true;lockIfNeeded();checkPremium();refreshBanner();}
+ @Override public void onStop(){adForeground=false;removeHomeBanner();if(dictationId!=null)endDictation(dictationId,"end","");super.onStop();if(!authenticating&&protectedDiary()){unlocked=false;getBridge().getWebView().setVisibility(android.view.View.INVISIBLE);}}
  @Override public void onActivityResult(int request,int result,android.content.Intent data){
   super.onActivityResult(request,result,data);
   if(request==513){if(result==RESULT_OK&&data!=null){String account=data.getStringExtra(android.accounts.AccountManager.KEY_ACCOUNT_NAME);if(account!=null&&!account.isEmpty())authorizeDrive(account);else driveEvent("error","Google account not selected");}else driveEvent("error","Account selection cancelled");}
@@ -507,7 +608,7 @@ public class MainActivity extends BridgeActivity {
     }catch(Exception e){android.widget.Toast.makeText(this,"Backup failed / Backup non riuscito",android.widget.Toast.LENGTH_LONG).show();}
    }
   }
-  if(request==AUTH){authenticating=false;unlocked=result==RESULT_OK;if(unlocked)getBridge().getWebView().setVisibility(android.view.View.VISIBLE);else finish();}
+  if(request==AUTH){authenticating=false;unlocked=result==RESULT_OK;if(unlocked){getBridge().getWebView().setVisibility(android.view.View.VISIBLE);refreshBanner();}else finish();}
  }
  public class DiaryLock {
   @JavascriptInterface public boolean enabled(){return protectedDiary();}
@@ -529,7 +630,7 @@ public class MainActivity extends BridgeActivity {
    android.view.View decor=w.getDecorView();decor.setSystemUiVisibility(decor.getSystemUiVisibility()|android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
   }
  }
- @Override public void onWindowFocusChanged(boolean hasFocus){super.onWindowFocusChanged(hasFocus);if(hasFocus)applySystemBarContrast();}
+ @Override public void onWindowFocusChanged(boolean hasFocus){super.onWindowFocusChanged(hasFocus);if(hasFocus)applySystemBarContrast();refreshBanner();}
  @Override public void onCreate(Bundle state) {
   super.onCreate(state);
   getOnBackPressedDispatcher().addCallback(this,new androidx.activity.OnBackPressedCallback(true){
@@ -624,7 +725,7 @@ public class MainActivity extends BridgeActivity {
   @JavascriptInterface public void discard(String id){synchronized(shareLock){if(sharedAudioFile!=null&&sharedAudioId.equals(id)){sharedAudioFile.delete();sharedAudioFile=null;sharedAudioId=sharedAudioName=sharedAudioMime=null;}}}
  }
  @Override public void onNewIntent(android.content.Intent intent){super.onNewIntent(intent);receiveSharedAudio(intent);}
- @Override public void onDestroy(){synchronized(shareLock){shareDestroyed=true;if(sharedAudioFile!=null){sharedAudioFile.delete();sharedAudioFile=null;}}if(billingClient!=null)billingClient.endConnection();super.onDestroy();}
+ @Override public void onDestroy(){synchronized(shareLock){shareDestroyed=true;if(sharedAudioFile!=null){sharedAudioFile.delete();sharedAudioFile=null;}}adDestroyed=true;removeHomeBanner();if(billingClient!=null)billingClient.endConnection();super.onDestroy();}
  private android.view.View inkOverlay;
  private final android.graphics.Path liveInk=new android.graphics.Path();
  private final android.graphics.Paint livePaint=new android.graphics.Paint(3);
