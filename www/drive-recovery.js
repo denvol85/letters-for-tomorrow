@@ -51,10 +51,10 @@ async function decrypt(x,password,method='password'){
  }finally{vault?.raw.fill(0);dek?.fill(0);plain?.fill(0)}
 }
 function label(){
- const b=document.getElementById('driveRecovery'),c=document.getElementById('driveChangePassword');
- if(!b||!c)return;b.hidden=c.hidden=!supported();
+ const b=document.getElementById('driveRecovery'),c=document.getElementById('driveChangePassword'),u=document.getElementById('driveUpdatePassword');
+ if(!b||!c||!u)return;b.hidden=c.hidden=u.hidden=!supported();
  b.textContent=t('Recupero tramite Google','Google account recovery')+(enabled()?' ✓':'');
- c.textContent=t('Cambia password backup','Change backup password');
+ c.textContent=t('Cambia password backup e sincronizzazione','Change backup and sync password');u.textContent=t('Aggiorna password su questo dispositivo','Update password on this device');
 }
 function dialog({title,description='',allowGoogle=false,repeat=false,initial=''}){return new Promise(resolve=>{
  const make=(tag,txt='')=>{const n=document.createElement(tag);n.textContent=txt;return n},box=make('dialog');
@@ -84,8 +84,22 @@ async function toggle(){
  try{const vault=await getKey(syncDevice,true);vault.raw.fill(0);localStorage.setItem(flag,'1');syncLast='';markDriveDirty(true);driveProgress();label();alert(t('Recupero attivato. Sarà incluso nei prossimi backup su Google Drive. I backup già creati non sono stati modificati.','Recovery enabled for future Google Drive backups. Existing backups have not been changed.'))}
  catch(err){alert(err.message)}finally{managing=false;queueDrive()}
 }
+async function updateDevice(){
+ if(!available()||!cloudConsent())return;
+ if(passwordPublication){alert(t('Completa prima il salvataggio con la nuova password.','Complete the pending new-password publication first.'));return}
+ managing=true;
+ try{
+  const next=await dialog({title:t('Aggiorna password su questo dispositivo','Update password on this device'),description:t('Inserisci la stessa nuova password che hai scelto sull’altro dispositivo. Nessun diario o audio verrà sostituito.','Enter the same new password you chose on your other device. No diary or audio will be replaced.'),repeat:true});
+  if(!next)return;
+  // Verify against the latest complete backup before saving the entered password.
+  mode='update';pendingDevicePassword=next.password;clearTimeout(driveTimer);driveTimer=null;
+  driveStatus('Verifica nuova password…','Checking new password…');window.AndroidDrive.readComplete(false);
+ }finally{managing=false;queueDrive()}
+}
+let pendingDevicePassword='';
 function begin(which){
  if(!available()||!cloudConsent())return;
+ if(passwordPublication){alert(t('Completa prima il salvataggio con la nuova password.','Complete the pending new-password publication first.'));return}
  mode=which;clearTimeout(driveTimer);driveTimer=null;
  driveStatus('Lettura backup remoto…','Reading remote backup…');
  window.AndroidDrive.readComplete(false);
@@ -94,15 +108,21 @@ async function read(payload){
  const which=mode||'restore';mode='';managing=true;
  try{
   const envelope=JSON.parse(payload),recoverable=envelope.v===3&&supported();
+  if(which==='update'){
+   const next=pendingDevicePassword;pendingDevicePassword='';await decodeComplete(payload,next);
+   if(!window.AndroidDrive.rememberPassword(next))throw Error(t('Impossibile salvare la password.','Unable to save password.'));
+   drivePassword=next;syncLast='';syncKnown={};markDriveDirty(true);driveProgress();setPasswordPublication('sync');
+   alert(t('Password verificata e aggiornata. I ricordi locali rimangono intatti. Verrà pubblicata una nuova copia di sincronizzazione.','Password verified and updated. Local memories remain intact. A new synchronization copy will be published.'));return;
+  }
   const choice=await dialog({title:t('Sblocca il backup','Unlock backup'),description:recoverable?t('Usa la password originale oppure recupera tramite l’account Google collegato.','Use the original password or recover using the connected Google account.'):t('Questo backup precedente richiede la password originale.','This older backup requires its original password.'),allowGoogle:recoverable});
   if(!choice)return;
   const remote=choice.method==='google'?await decrypt(envelope,'','google'):await decodeComplete(payload,choice.password);
   if(which==='change'){
-   const next=await dialog({title:t('Cambia password backup','Change backup password'),description:t('La nuova password sarà usata per i prossimi backup su questo dispositivo. I file precedenti conservano la protezione originale.','The new password will be used for future backups on this device. Existing files retain their original protection.'),repeat:true});
+   const next=await dialog({title:t('Cambia password backup','Change backup password'),description:t('La nuova password verrà usata per pubblicare un backup completo e una nuova copia di sincronizzazione dei ricordi presenti qui. Le copie precedenti restano conservate.','The new password will be used to publish a complete backup and a new synchronization snapshot of the memories on this device. Earlier copies are retained.'),repeat:true});
    if(!next)return;
    if(!window.AndroidDrive.rememberPassword(next.password))throw Error(t('Impossibile salvare la password.','Unable to save password.'));
-   drivePassword=next.password;syncLast='';syncKnown={};markDriveDirty(true);driveProgress();
-   alert(t('Password modificata per i prossimi backup. Le copie precedenti restano disponibili. Aggiorna la password anche sugli altri dispositivi prima di sincronizzarli. Per le copie precedenti usa la password originale oppure il recupero Google, se disponibile.','Password changed for future backups. Earlier copies remain available. Update the password on your other devices before syncing. For earlier copies use the original password or Google recovery, where available.'));
+   drivePassword=next.password;syncLast='';syncKnown={};markDriveDirty(true);driveProgress();setPasswordPublication('backup');
+   alert(t('Password modificata. Verranno salvati un nuovo backup e una nuova copia di sincronizzazione. Quando il nuovo backup è completato, usa Aggiorna password su questo dispositivo sugli altri dispositivi. Le vecchie copie richiedono la password originale o il recupero Google, se disponibile.','Password changed. A new backup and synchronization copy will be saved. Once the new backup is complete, use Update password on this device on your other devices. Earlier copies require the original password or Google recovery, where available.'));
    return;
   }
   if(!confirm(t('Sostituire i diari locali con questo backup? Gli audio esistenti saranno conservati e uniti.','Replace local diaries with this backup? Existing voice recordings will be preserved and merged.')))return;
@@ -124,11 +144,11 @@ async function read(payload){
   }
   alert(t('Ripristino completato.','Restore completed.'));
  }catch(err){driveStatus('Ripristino o modifica password non riusciti: '+err.message,'Restore or password change failed: '+err.message);alert(t('Non è stato possibile completare l’operazione. Verifica password e account Google.','Unable to complete operation. Check your password and Google account.'))}
- finally{managing=false;queueDrive()}
+ finally{pendingDevicePassword='';managing=false;resumePasswordPublication();queueDrive()}
 }
-function error(){if(!mode)return false;mode='';managing=false;return true}
+function error(){if(!mode)return false;mode='';pendingDevicePassword='';managing=false;return true}
 document.getElementById('driveRecovery').onclick=toggle;
-document.getElementById('driveChangePassword').onclick=()=>begin('change');
+document.getElementById('driveChangePassword').onclick=()=>begin('change');document.getElementById('driveUpdatePassword').onclick=updateDevice;
 window.LFTRecovery=Object.freeze({supported,enabled,active,label,encrypt,decrypt,begin,read,error});
 label();
 })();
