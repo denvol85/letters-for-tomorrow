@@ -42,11 +42,11 @@ function commit(q,value){
  autoSave();state(t('Ti sto ascoltando… · Nuova pagina','Listening… · New page'))
 }
 function finish(q,message){
- if(q!==session)return;clearTimeout(q.timeout);paint(q);session=null;state(message||t('Dettatura terminata. Puoi correggere il testo.','Dictation finished. You can edit the text.'));if(q.block?.text)autoSave()
+ if(q!==session)return;clearTimeout(q.timeout);paint(q);session=null;setInlineText(false);drawBlocks();state(message||t('Dettatura terminata. Tocca per modificare o trascina il testo.','Dictation finished. Tap to edit or drag the text.'));if(q.block?.text)autoSave()
 }
 function requestStop(immediate=false){
  const q=session;if(!q)return;
- if(immediate){session=null;clearTimeout(q.timeout);try{q.native?window.AndroidDictation.cancel(q.id):q.rec.abort()}catch{};state(t('Dettatura terminata.','Dictation finished.'));const idx=blocks.indexOf(q.block),node=el('typedOverlay').querySelector('[data-block-index="'+idx+'"]');if(node)node.textContent=q.block.text;if(q.block?.text)autoSave();return}
+ if(immediate){session=null;clearTimeout(q.timeout);try{q.native?window.AndroidDictation.cancel(q.id):q.rec.abort()}catch{};state(t('Dettatura terminata.','Dictation finished.'));const idx=blocks.indexOf(q.block),node=el('typedOverlay').querySelector('[data-block-index="'+idx+'"]');if(node)node.textContent=q.block.text;setInlineText(false);drawBlocks();if(q.block?.text)autoSave();return}
  if(q.stopping)return;q.stopping=true;state(t('Completamento frase…','Finishing phrase…'));try{q.native?window.AndroidDictation.stop(q.id):q.rec.stop()}catch{finish(q)}
  q.timeout=setTimeout(()=>{if(session===q)requestStop(true)},4500)
 }
@@ -59,10 +59,10 @@ function start(){
  if(!native&&!SR){state(t('Dettatura non supportata da questo browser. Usa Chrome o il microfono della tastiera.','Dictation unavailable in this browser. Use Chrome or your keyboard microphone.'));return}
  if(!confirm(t('La dettatura usa il servizio vocale del dispositivo o del browser, che potrebbe elaborare la voce online. L’app conserva solo il testo, non l’audio. Continuare?','Dictation uses your device or browser speech service, which may process speech online. The app keeps only text, not audio. Continue?')))return;
  if(edit<0&&freeLimit('letter'))return;
- const active=document.activeElement,idx=Number(active?.dataset?.blockIndex),existing=active?.isContentEditable&&Number.isInteger(idx)?blocks[idx]:null;
+ const active=document.activeElement;
  if(active?.isContentEditable)active.blur();
  el('scrollTool').click();setInlineText(true);compactPanel('text');
- const b=existing&&existing.page===page?existing:insertAlignedText(null,false);if(!b)return;selected=blocks.indexOf(b);drawBlocks();
+ const b=insertAlignedText(null,false,true);if(!b)return;selected=blocks.indexOf(b);drawBlocks();
  const q={id:String(++seq),book,block:b,native,stopping:false,timeout:null};session=q;state(t('Attivazione microfono…','Starting microphone…'));
  if(native){try{window.AndroidDictation.start(q.id,lang.value)}catch(e){finish(q,e.message)}return}
  try{
