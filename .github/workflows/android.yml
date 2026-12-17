@@ -19,6 +19,36 @@ jobs:
           java-version: '21'
       - name: Validate embedded JavaScript
         run: node -e "const s=require('fs').readFileSync('www/index.html','utf8'); for(const m of s.matchAll(/<script[^>]*>([\\s\\S]*?)<\\/script>/g)) new Function(m[1]);"
+      - name: Validate voice memories and trash loading
+        run: |
+          node --check www/voice-memories.js
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const fs = require('node:fs');
+          const vm = require('node:vm');
+          const source = fs.readFileSync('www/voice-memories.js','utf8');
+          const match = source.match(/^async function load\(\)\{.*\}$/m);
+          assert.ok(match, 'Voice load function not found');
+          const recording = {id:'sample',created:1};
+          const event = {id:'sample',state:'trash'};
+          const stores = {
+            audio:{getAll:()=>[recording]},
+            folders:{getAll:()=>[]},
+            prefs:{get:key=>key==='transcription'?{ids:['sample']}:{events:[event]}}
+          };
+          const context = vm.createContext({
+            dbReady:Promise.resolve(),database:{transaction:()=>({objectStore:key=>stores[key]})},
+            reqResult:async value=>value,mergeVoiceTrash:events=>events||[],
+            filterActiveAudio:async (audio,events)=>audio.filter(a=>!events.some(e=>e.id===a.id&&e.state==='trash')),
+            currentFolder:'all',allRecords:[],allFolders:[],records:[],folders:[],trashEvents:[],usedTranscripts:[]
+          });
+          (async()=>{
+            await vm.runInContext(match[0]+';load()',context);
+            assert.equal(context.records.length,0);
+            assert.equal(context.trashEvents.length,1);
+            assert.equal(context.usedTranscripts[0],'sample');
+          })().catch(error=>{console.error(error);process.exitCode=1});
+          JS
       - name: Test QR password recovery cryptography
         run: node tests/voice-lock.test.mjs
       - run: npm install
@@ -30,8 +60,8 @@ jobs:
           sed -i -E 's/(compileSdk|targetSdk) [0-9]+/\1 36/g' android/app/build.gradle
       - name: Set Android release version for Play upgrade
         run: |
-          sed -i -E 's/versionCode [0-9]+/versionCode 6/' android/app/build.gradle
-          sed -i -E 's/versionName "[^"]+"/versionName "1.5"/' android/app/build.gradle
+          sed -i -E 's/versionCode [0-9]+/versionCode 7/' android/app/build.gradle
+          sed -i -E 's/versionName "[^"]+"/versionName "1.5.1"/' android/app/build.gradle
       - run: cp native/MainActivity.java android/app/src/main/java/com/lettersfortomorrow/app/MainActivity.java
       - name: Disable implicit Android cloud backup
         run: |
