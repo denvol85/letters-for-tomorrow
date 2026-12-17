@@ -9,7 +9,9 @@ public class MainActivity extends BridgeActivity {
  private boolean unlocked=false, authenticating=false;
  private com.android.billingclient.api.BillingClient billingClient;
  private com.android.billingclient.api.ProductDetails premiumProduct;
- private boolean billingReady=false;
+ private volatile boolean billingReady=false;
+ private volatile boolean productReady=false;
+ private volatile String premiumPrice="";
  private static final String PREMIUM_ID="premium_lifetime";
  private void commerceEvent(String type,String value){runOnUiThread(()->getBridge().getWebView().evaluateJavascript("window.commerceEvent&&window.commerceEvent("+org.json.JSONObject.quote(type)+","+org.json.JSONObject.quote(value)+")",null));}
  private void checkPremium(){
@@ -23,6 +25,7 @@ public class MainActivity extends BridgeActivity {
      if(!purchase.isAcknowledged())billingClient.acknowledgePurchase(com.android.billingclient.api.AcknowledgePurchaseParams.newBuilder().setPurchaseToken(purchase.getPurchaseToken()).build(),(ack)->{if(ack.getResponseCode()!=com.android.billingclient.api.BillingClient.BillingResponseCode.OK)commerceEvent("error","Purchase acknowledgement failed");});
     }
    }
+   getPreferences(MODE_PRIVATE).edit().putBoolean("premiumVerifiedOwned",owned).apply();
    commerceEvent("entitlement",owned?"true":"false");
   });
  }
@@ -30,7 +33,7 @@ public class MainActivity extends BridgeActivity {
   billingClient=com.android.billingclient.api.BillingClient.newBuilder(this).setListener((result,purchases)->{
    if(result.getResponseCode()==com.android.billingclient.api.BillingClient.BillingResponseCode.OK&&purchases!=null)checkPremium();
    else if(result.getResponseCode()!=com.android.billingclient.api.BillingClient.BillingResponseCode.USER_CANCELED)commerceEvent("error","Purchase could not be completed");
-  }).enablePendingPurchases(com.android.billingclient.api.PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()).build();
+  }).enablePendingPurchases(com.android.billingclient.api.PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()).enableAutoServiceReconnection().build();
   billingClient.startConnection(new com.android.billingclient.api.BillingClientStateListener(){
    @Override public void onBillingSetupFinished(com.android.billingclient.api.BillingResult result){
     if(result.getResponseCode()!=com.android.billingclient.api.BillingClient.BillingResponseCode.OK)return;
@@ -39,21 +42,26 @@ public class MainActivity extends BridgeActivity {
     billingClient.queryProductDetailsAsync(com.android.billingclient.api.QueryProductDetailsParams.newBuilder().setProductList(list).build(),(r,queryResult)->{
      java.util.List<com.android.billingclient.api.ProductDetails> details=queryResult.getProductDetailsList();
      if(r.getResponseCode()==com.android.billingclient.api.BillingClient.BillingResponseCode.OK&&details!=null&&!details.isEmpty()){
-      premiumProduct=details.get(0);commerceEvent("ready","true");
-     }
+      premiumProduct=details.get(0);productReady=true;
+      com.android.billingclient.api.ProductDetails.OneTimePurchaseOfferDetails offer=premiumProduct.getOneTimePurchaseOfferDetails();premiumPrice=offer==null?"":offer.getFormattedPrice();
+      commerceEvent("price",premiumPrice);commerceEvent("ready","true");
+     }else{premiumProduct=null;productReady=false;commerceEvent("ready","false");}
      checkPremium();
     });
    }
-   @Override public void onBillingServiceDisconnected(){billingReady=false;commerceEvent("ready","false");}
+   @Override public void onBillingServiceDisconnected(){/* Billing 8 reconnects when the next API call is made. */}
   });
  }
  public class DiaryCommerce {
   @JavascriptInterface public void purchase(){runOnUiThread(()->{
    if(!billingReady||premiumProduct==null){commerceEvent("error","Premium not available in this build");return;}
    com.android.billingclient.api.BillingFlowParams.ProductDetailsParams product=com.android.billingclient.api.BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(premiumProduct).build();
-   billingClient.launchBillingFlow(MainActivity.this,com.android.billingclient.api.BillingFlowParams.newBuilder().setProductDetailsParamsList(java.util.Collections.singletonList(product)).build());
+   com.android.billingclient.api.BillingResult launched=billingClient.launchBillingFlow(MainActivity.this,com.android.billingclient.api.BillingFlowParams.newBuilder().setProductDetailsParamsList(java.util.Collections.singletonList(product)).build());if(launched.getResponseCode()==com.android.billingclient.api.BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED)checkPremium();else if(launched.getResponseCode()!=com.android.billingclient.api.BillingClient.BillingResponseCode.OK&&launched.getResponseCode()!=com.android.billingclient.api.BillingClient.BillingResponseCode.USER_CANCELED)commerceEvent("error","Purchase could not be completed");
   });}
-  @JavascriptInterface public void restore(){runOnUiThread(()->checkPremium());}
+  @JavascriptInterface public boolean cachedPremium(){return getPreferences(MODE_PRIVATE).getBoolean("premiumVerifiedOwned",false);}
+  @JavascriptInterface public boolean productAvailable(){return productReady;}
+  @JavascriptInterface public String formattedPrice(){return premiumPrice;}
+  @JavascriptInterface public void restore(){runOnUiThread(()->{if(billingReady)checkPremium();else commerceEvent("error","Google Play is not available yet");});}
   @JavascriptInterface public void setLibraryVisible(boolean visible){} // Ads require a consent-aware integration; never show unconsented ads.
  }
 
@@ -481,7 +489,7 @@ public class MainActivity extends BridgeActivity {
   android.content.Intent intent=km.createConfirmDeviceCredentialIntent("Letters for Tomorrow","Unlock your diaries");
   if(intent!=null){authenticating=true;startActivityForResult(intent,AUTH);}
  }
- @Override public void onResume(){super.onResume();lockIfNeeded();}
+ @Override public void onResume(){super.onResume();lockIfNeeded();checkPremium();}
  @Override public void onStop(){if(dictationId!=null)endDictation(dictationId,"end","");super.onStop();if(!authenticating&&protectedDiary()){unlocked=false;getBridge().getWebView().setVisibility(android.view.View.INVISIBLE);}}
  @Override public void onActivityResult(int request,int result,android.content.Intent data){
   super.onActivityResult(request,result,data);
@@ -616,7 +624,7 @@ public class MainActivity extends BridgeActivity {
   @JavascriptInterface public void discard(String id){synchronized(shareLock){if(sharedAudioFile!=null&&sharedAudioId.equals(id)){sharedAudioFile.delete();sharedAudioFile=null;sharedAudioId=sharedAudioName=sharedAudioMime=null;}}}
  }
  @Override public void onNewIntent(android.content.Intent intent){super.onNewIntent(intent);receiveSharedAudio(intent);}
- @Override public void onDestroy(){synchronized(shareLock){shareDestroyed=true;if(sharedAudioFile!=null){sharedAudioFile.delete();sharedAudioFile=null;}}super.onDestroy();}
+ @Override public void onDestroy(){synchronized(shareLock){shareDestroyed=true;if(sharedAudioFile!=null){sharedAudioFile.delete();sharedAudioFile=null;}}if(billingClient!=null)billingClient.endConnection();super.onDestroy();}
  private android.view.View inkOverlay;
  private final android.graphics.Path liveInk=new android.graphics.Path();
  private final android.graphics.Paint livePaint=new android.graphics.Paint(3);
