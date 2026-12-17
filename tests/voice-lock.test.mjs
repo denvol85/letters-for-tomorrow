@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { webcrypto } from 'node:crypto';
+const window={};
+new Function('window','crypto',await readFile(new URL('../www/voice-lock.js',import.meta.url),'utf8'))(window,webcrypto);
+const lock=window.LFTVoiceLock;
+const old='old-test-password-2026',next='new-test-password-2026';
+const code=lock.recoveryCode(),other=lock.recoveryCode();
+const original=new Blob([Uint8Array.from({length:4096},(_,i)=>(i*31)%256)],{type:'audio/ogg'});
+async function same(a,b){assert.equal(a.type,b.type);assert.deepEqual(new Uint8Array(await a.arrayBuffer()),new Uint8Array(await b.arrayBuffer()))}
+const protectedFile=await lock.encrypt(original,old,code);
+assert.equal(await protectedFile.slice(0,9).text(),'LFTVOICE2');
+await same(await lock.decrypt(protectedFile,old),original);
+await assert.rejects(lock.decrypt(protectedFile,other,true));
+await assert.rejects(lock.decrypt(protectedFile,next));
+const recovered=await lock.decrypt(protectedFile,code,true);
+await same(recovered,original);
+const replacement=await lock.encrypt(recovered,next,code);
+await same(await lock.decrypt(replacement,next),original);
+await same(await lock.decrypt(replacement,code,true),original);
+await assert.rejects(lock.decrypt(replacement,old));
+const altered=new Uint8Array(await replacement.arrayBuffer());altered[altered.length-1]^=1;
+await assert.rejects(lock.decrypt(new Blob([altered]),next));
+const legacy=await lock.encrypt(original,old);
+await same(await lock.decrypt(legacy,old),original);
+await assert.rejects(lock.decrypt(legacy,code,true));
+console.log('QR cryptography: correct password, private key, reset, invalid password/key, tampering, legacy compatibility OK');
