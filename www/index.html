@@ -21,7 +21,7 @@ body.privacy-open{overflow:hidden}
   <header><span id="privacyTitle">Privacy</span><button type="button" id="privacyClose" autofocus>Chiudi</button></header>
   <iframe id="privacyFrame" title="Informativa sulla privacy" referrerpolicy="no-referrer"></iframe>
 </dialog>
-<script src="trash-guide.js?v=8"></script>
+<script src="trash-guide.js?v=9"></script>
 <script>
 const $=id=>document.getElementById(id);let db;try{db=JSON.parse(localStorage.getItem('lft-v1'))||{books:[]}}catch{db={books:[]}}let book=0,edit=-1,photos=[],photoLayout=[],en=localStorage.getItem('lft-language')==='en',pages=[''],page=0;const c=$('ink'),ctx=c.getContext('2d');let blocks=[],selected=-1,textMoving=false,inkMoving=false,inlineTextMode=false,photoSelected=-1,selectedTyped=-1;function letterBlocks(l){return Array.isArray(l.textBlocks)?l.textBlocks:(l.body?[{page:0,x:5,y:0,width:90,size:5.2,color:'#414b40',font:'Georgia',text:l.body}]:[])}function blockNode(b){let t=document.createElement('div');t.className='text-block';t.textContent=b.text;Object.assign(t.style,{left:b.x+'%',top:b.y+'%',width:b.width+'%',fontSize:b.size+'cqw',fontFamily:b.font,color:b.color,paddingTop:b.aligned?'0':'1.1cqw'});if(b.aligned){t.style.lineHeight=textGridStep(b.size)+'cqw';t.style.translate='0 '+textGridOffset(b.size)+'cqw'}return t}function textGridStep(size){return 8.4*Math.max(1,Math.ceil(Number(size)*1.3/8.4))}
 function textGridOffset(size){return Math.max(0,textGridStep(size)/2-Number(size)*.3-.45)}
