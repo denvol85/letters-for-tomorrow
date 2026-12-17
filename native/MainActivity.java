@@ -154,7 +154,7 @@ public class MainActivity extends BridgeActivity {
     if(homeBanner!=ad)return;
     if(!mayShowBanner()||adConsentBusy||!adConsent.canRequestAds()){removeHomeBanner();return;}
     android.widget.FrameLayout.LayoutParams contentParams=(android.widget.FrameLayout.LayoutParams)reserved.getLayoutParams();
-    bannerOriginalBottom=contentParams.bottomMargin;bannerReservedView=reserved;contentParams.bottomMargin=bannerOriginalBottom+height;reserved.setLayoutParams(contentParams);
+    if(bannerReservedView==null){bannerOriginalBottom=contentParams.bottomMargin;bannerReservedView=reserved;contentParams.bottomMargin=bannerOriginalBottom+height;reserved.setLayoutParams(contentParams);}
     ad.setVisibility(android.view.View.VISIBLE);
    }
    @Override public void onAdFailedToLoad(com.google.android.gms.ads.LoadAdError error){
@@ -162,7 +162,7 @@ public class MainActivity extends BridgeActivity {
    }
   });
   android.widget.FrameLayout.LayoutParams lp=new android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT,height,android.view.Gravity.BOTTOM|android.view.Gravity.CENTER_HORIZONTAL);
-  ad.setVisibility(android.view.View.GONE);container.addView(ad,lp);
+  ad.setVisibility(android.view.View.INVISIBLE);container.addView(ad,lp);
   ad.loadAd(new com.google.android.gms.ads.AdRequest.Builder().build());
  }
 
