@@ -107,8 +107,8 @@ jobs:
           sed -i -E 's/(compileSdk|targetSdk) [0-9]+/\1 36/g' android/app/build.gradle
       - name: Set Android release version for Play upgrade
         run: |
-          sed -i -E 's/versionCode [0-9]+/versionCode 8/' android/app/build.gradle
-          sed -i -E 's/versionName "[^"]+"/versionName "1.5.2"/' android/app/build.gradle
+          sed -i -E 's/versionCode [0-9]+/versionCode 9/' android/app/build.gradle
+          sed -i -E 's/versionName "[^"]+"/versionName "1.5.3"/' android/app/build.gradle
       - run: cp native/MainActivity.java android/app/src/main/java/com/lettersfortomorrow/app/MainActivity.java
       - name: Disable implicit Android cloud backup
         run: |
@@ -139,6 +139,8 @@ jobs:
             ET.SubElement(intent,'action',{permission:'android.intent.action.SEND'})
             ET.SubElement(intent,'category',{permission:'android.intent.category.DEFAULT'})
             ET.SubElement(intent,'data',{'{'+ns+'}mimeType':mime})
+          ET.SubElement(a,'meta-data',{permission:'com.google.android.gms.ads.APPLICATION_ID','{'+ns+'}value':'ca-app-pub-9384231748185528~4925399203'})
+          ET.SubElement(a,'meta-data',{permission:'com.google.android.gms.ads.DELAY_APP_MEASUREMENT_INIT','{'+ns+'}value':'true'})
           a.set('{'+ns+'}allowBackup','false')
           a.set('{'+ns+'}usesCleartextTraffic','false')
           t.write(p,encoding='utf-8',xml_declaration=True)
@@ -149,6 +151,26 @@ jobs:
       - name: Add Google Play Billing library
         run: |
           echo 'dependencies { implementation "com.android.billingclient:billing:8.0.0" }' >> android/app/build.gradle
+      - name: Add AdMob and UMP SDKs (demo ads only)
+        run: |
+          echo 'dependencies { implementation "com.google.android.gms:play-services-ads:25.6.0"; implementation "com.google.android.ump:user-messaging-platform:4.0.0" }' >> android/app/build.gradle
+          sed -i -E 's/minSdkVersion = [0-9]+/minSdkVersion = 24/g' android/variables.gradle
+          grep -q 'ADS_TEST_ONLY=true' native/MainActivity.java
+      - name: Validate demo-ad safety gates
+        run: |
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const fs = require('node:fs');
+          const native = fs.readFileSync('native/MainActivity.java','utf8');
+          const html = fs.readFileSync('www/index.html','utf8');
+          assert.match(native,/ADS_TEST_ONLY=true/);
+          assert.match(native,/adEntitlementKnown&&!getPreferences/);
+          assert.match(native,/adConsent\.canRequestAds\(\)/);
+          assert.match(native,/loadAndShowConsentFormIfRequired/);
+          assert.match(native,/showPrivacyOptionsForm/);
+          assert.match(html,/dataset\.screen==='library'&&!commercialPremium&&!document\.hidden/);
+          assert.ok(html.includes("!document.querySelector('dialog[open]')"));
+          JS
       - name: Install launcher artwork
         run: |
           mkdir -p android/app/src/main/res/drawable
