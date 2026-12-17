@@ -128,8 +128,11 @@ async function showTrash(){
   if(!entries.length&&!audio.length){body.append(el('p',t('Il cestino è vuoto.','Trash is empty.')));return}
   function row(title,description,fn){const box=el('section');box.style.cssText='border-top:1px solid #d5d9ce;padding:12px 0';const h=el('strong',title),p=el('p',description),b=el('button',t('Ripristina','Restore'));b.type='button';b.onclick=async()=>{if(trashWorking)return;trashWorking=true;b.disabled=true;try{await fn();await renderTrash()}catch(e){alert(e.message||String(e));b.disabled=false}finally{trashWorking=false}};box.append(h,p,b);body.append(box)}
   const remaining=at=>Math.max(1,Math.ceil((at+RETENTION-Date.now())/DAY));
-  for(const e of entries){const name=e.kind==='book'?e.data.name:e.data[0]?.title||t('Senza titolo','Untitled');row((e.kind==='book'?t('Diario · ','Diary · '):t('Lettera · ','Letter · '))+name,t('Giorni rimanenti: ','Days remaining: ')+remaining(e.at),async()=>{const old=clone(db);try{restore(db,e.kind,e.id);if(!await persist())throw Error('Local save failed')}catch(err){db=old;throw err}book=Math.max(0,Math.min(book,db.books.length-1));render();window.LFTVoiceLinks?.refreshDiary()})}
-  for(const a of audio)row(t('Audio · ','Audio · ')+a.title,t('Giorni rimanenti: ','Days remaining: ')+remaining(a.at),()=>window.LFTVoiceTrash.restore(a.id,a.hash));
+  const deletedInfo=at=>t('Eliminato il: ','Deleted on: ')+new Date(at).toLocaleString(document.documentElement.lang==='en'?'en-GB':'it-IT',{dateStyle:'short',timeStyle:'short'})+' · '+t('Giorni rimanenti: ','Days remaining: ')+remaining(at);
+  const items=entries.map(e=>({at:e.at,kind:e.kind,id:e.id,title:(e.kind==='book'?t('Diario · ','Diary · '):t('Lettera · ','Letter · '))+(e.kind==='book'?e.data.name:e.data[0]?.title||t('Senza titolo','Untitled')),restore:async()=>{const old=clone(db);try{restore(db,e.kind,e.id);if(!await persist())throw Error('Local save failed')}catch(err){db=old;throw err}book=Math.max(0,Math.min(book,db.books.length-1));render();window.LFTVoiceLinks?.refreshDiary()}}));
+  for(const a of audio)items.push({at:a.at,kind:'audio',id:a.id,title:t('Audio · ','Audio · ')+a.title,restore:()=>window.LFTVoiceTrash.restore(a.id,a.hash)});
+  items.sort((a,b)=>b.at-a.at||a.kind.localeCompare(b.kind)||a.id.localeCompare(b.id));
+  for(const item of items)row(item.title,deletedInfo(item.at),item.restore);
  }
  try{await renderTrash()}catch(e){body.append(el('p',e.message||String(e)))}
 }
