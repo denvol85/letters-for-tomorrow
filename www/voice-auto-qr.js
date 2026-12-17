@@ -97,6 +97,9 @@ async function prepare(linked){
   running=true;for(const x of form.querySelectorAll('input,button'))x.disabled=true;
   const urls=new Map();
   try{
+   let cancelled=false;cancel.disabled=false;const oldCancel=cancel.onclick;cancel.onclick=()=>{cancelled=true};
+   let ready;try{ready=await waitForExportDrive(v=>progress.textContent=v,()=>cancelled)}finally{cancel.disabled=true;cancel.onclick=oldCancel}
+   if(!ready){d.close();return}
    let i=0;
    for(const r of records.values()){
     progress.textContent=t('Caricamento ricordo ','Uploading memory ')+(++i)+' / '+records.size;
