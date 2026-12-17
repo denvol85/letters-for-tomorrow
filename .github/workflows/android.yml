@@ -50,6 +50,35 @@ jobs:
             assert.equal(context.usedTranscripts[0],'sample');
           })().catch(error=>{console.error(error);process.exitCode=1});
           JS
+      - name: Test letter revisions and pure scroll mode
+        run: |
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const source = require('node:fs').readFileSync('www/index.html','utf8');
+          const crypto = require('node:crypto');
+          const revisions=source.slice(source.indexOf('function syncHash('),source.indexOf('async function resolveLetterConflict'));
+          const run=new Function('crypto',revisions+`
+            const base={sid:'letter',rev:'old',parents:[],title:'x',date:'2026-12-17',paper:0,body:'',ink:'',pages:['ink'],photos:[],photoLayout:[],textBlocks:[{page:0,text:'hello'}]};
+            const extended={...base,rev:'new',pages:['ink',''],textBlocks:[...base.textBlocks,{page:1,text:'extra'}]};
+            const divergent={...extended,rev:'conflict',textBlocks:[{page:0,text:'changed'},{page:1,text:'extra'}]};
+            const edited={...base,title:'updated'};assignLetterRevision(edited,base);
+            const reverted={...base};assignLetterRevision(reverted,edited);
+            const unchanged={...base};assignLetterRevision(unchanged,base);
+            return {append:combineLetterRevisions([base,extended]),reverse:combineLetterRevisions([extended,base]),conflict:combineLetterRevisions([base,divergent]),identical:combineLetterRevisions([base,{...base,rev:'identical'}]),successor:combineLetterRevisions([base,{...divergent,parents:['old']}]),deleted:combineLetterRevisions([base,extended],{letter:['new']}),edited,reverted,unchanged};
+          `);
+          const r=run(crypto);
+          assert.equal(r.append.length,1);assert.equal(r.append[0].rev,'new');assert.ok(r.append[0].parents.includes('old'));
+          assert.equal(r.reverse[0].rev,'new');assert.equal(r.conflict.length,2);assert.equal(r.identical.length,1);assert.equal(r.successor.length,1);assert.equal(r.deleted[0].rev,'old');
+          assert.equal(r.edited.sid,'letter');assert.ok(r.edited.parents.includes('old'));
+          assert.notEqual(r.reverted.rev,'old');assert.ok(r.reverted.parents.includes(r.edited.rev));assert.equal(r.unchanged.rev,'old');
+          const mode=source.slice(source.indexOf('function directObjects()'),source.indexOf('function textDragStart'));
+          const modes=new Function('scrollMode','inkMoving','inlineTextMode','textMoving','dragMode',mode+';return [directObjects(),pureScroll()]');
+          assert.deepEqual(modes(true,false,false,false,false),[false,true]);
+          assert.deepEqual(modes(true,false,true,false,false),[true,false]);
+          assert.deepEqual(modes(true,false,false,false,true),[true,false]);
+          assert.deepEqual(modes(true,true,false,false,false),[false,false]);
+          assert.deepEqual(modes(false,false,false,false,false),[false,false]);
+          JS
       - name: Test QR password recovery cryptography
         run: node tests/voice-lock.test.mjs
       - run: npm install
