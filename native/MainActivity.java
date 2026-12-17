@@ -64,12 +64,32 @@ public class MainActivity extends BridgeActivity {
  private synchronized void clearZip(){if(zipStream!=null){try{zipStream.close();}catch(Exception ignored){}zipStream=null;}if(pendingZip!=null){pendingZip.delete();pendingZip=null;}zipPicker=false;}
  private volatile String driveToken; private volatile boolean driveBusy=false;
  private void driveEvent(String type,String value){runOnUiThread(()->getBridge().getWebView().evaluateJavascript("window.driveEvent&&window.driveEvent("+org.json.JSONObject.quote(type)+","+org.json.JSONObject.quote(value)+")",null));}
- private void authorized(com.google.android.gms.auth.api.identity.AuthorizationResult r){driveToken=r.getAccessToken();driveEvent("connected","");}
- private void authorizeDrive(){com.google.android.gms.auth.api.identity.AuthorizationRequest req=com.google.android.gms.auth.api.identity.AuthorizationRequest.builder().setRequestedScopes(java.util.Arrays.asList(new com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.file"),new com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.appdata"))).build();com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).authorize(req).addOnSuccessListener(r->{if(r.hasResolution()){try{startIntentSenderForResult(r.getPendingIntent().getIntentSender(),503,null,0,0,0);}catch(Exception e){driveEvent("error","Authorization failed");}}else authorized(r);}).addOnFailureListener(e->driveEvent("error","Google authorization failed"));}
+ private String pendingDriveAccount=null;
+ private String selectedDriveAccount(){return getPreferences(MODE_PRIVATE).getString("driveAccount","");}
+ private com.google.android.gms.auth.api.identity.AuthorizationRequest driveAuthorizationRequest(String account){
+  com.google.android.gms.auth.api.identity.AuthorizationRequest.Builder b=com.google.android.gms.auth.api.identity.AuthorizationRequest.builder().setRequestedScopes(java.util.Arrays.asList(new com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.file"),new com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.appdata")));
+  if(account!=null&&!account.isEmpty())b.setAccount(new android.accounts.Account(account,"com.google"));
+  return b.build();
+ }
+ private void authorized(com.google.android.gms.auth.api.identity.AuthorizationResult r){
+  if(r.getAccessToken()==null){pendingDriveAccount=null;driveEvent("error","Google authorization failed");return;}
+  if(pendingDriveAccount!=null){getPreferences(MODE_PRIVATE).edit().putString("driveAccount",pendingDriveAccount).apply();pendingDriveAccount=null;}
+  driveToken=r.getAccessToken();driveEvent("connected",selectedDriveAccount());
+ }
+ private void authorizeDrive(String account){
+  pendingDriveAccount=account;
+  com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).authorize(driveAuthorizationRequest(account)).addOnSuccessListener(r->{if(r.hasResolution()){try{startIntentSenderForResult(r.getPendingIntent().getIntentSender(),503,null,0,0,0);}catch(Exception e){pendingDriveAccount=null;driveEvent("error","Authorization failed");}}else authorized(r);}).addOnFailureListener(e->{pendingDriveAccount=null;driveEvent("error","Google authorization failed");});
+ }
+ private void chooseDriveAccount(){
+  if(driveBusy||pendingDriveAccount!=null){driveEvent("error","Drive busy");return;}
+  if(driveToken!=null){driveEvent("error","Disconnect Google Drive first / Scollega prima Google Drive");return;}
+  try{startActivityForResult(com.google.android.gms.common.AccountPicker.newChooseAccountIntent(null,null,new String[]{"com.google"},true,null,null,null,null),513);}
+  catch(Exception e){driveEvent("error","Google account picker unavailable / Selezione account Google non disponibile");}
+ }
  private String freshDriveToken(boolean invalidate) throws Exception {
  String old=driveToken;
  if(invalidate && old!=null) com.google.android.gms.auth.GoogleAuthUtil.clearToken(this,old);
- com.google.android.gms.auth.api.identity.AuthorizationRequest req=com.google.android.gms.auth.api.identity.AuthorizationRequest.builder().setRequestedScopes(java.util.Arrays.asList(new com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.file"),new com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.appdata"))).build();
+ com.google.android.gms.auth.api.identity.AuthorizationRequest req=driveAuthorizationRequest(selectedDriveAccount());
  com.google.android.gms.auth.api.identity.AuthorizationResult result=com.google.android.gms.tasks.Tasks.await(com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).authorize(req),30,java.util.concurrent.TimeUnit.SECONDS);
  if(result.hasResolution()||result.getAccessToken()==null)throw new java.io.IOException("Reconnect Google Drive / Ricollega Google Drive");
  return driveToken=result.getAccessToken();
@@ -340,10 +360,10 @@ public class MainActivity extends BridgeActivity {
  @JavascriptInterface public boolean rememberPassword(String password){try{javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");c.init(javax.crypto.Cipher.ENCRYPT_MODE,backupKey());String v=android.util.Base64.encodeToString(c.getIV(),2)+":"+android.util.Base64.encodeToString(c.doFinal(password.getBytes(java.nio.charset.StandardCharsets.UTF_8)),2);return getPreferences(MODE_PRIVATE).edit().putString("drivePassword",v).commit();}catch(Exception e){return false;}}
  @JavascriptInterface public String savedPassword(){try{if(protectedDiary()&&!unlocked)return "";String v=getPreferences(MODE_PRIVATE).getString("drivePassword","");if(v.isEmpty())return "";String[] a=v.split(":");javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");c.init(javax.crypto.Cipher.DECRYPT_MODE,backupKey(),new javax.crypto.spec.GCMParameterSpec(128,android.util.Base64.decode(a[0],2)));return new String(c.doFinal(android.util.Base64.decode(a[1],2)),java.nio.charset.StandardCharsets.UTF_8);}catch(Exception e){return "";}}
  @JavascriptInterface public void forgetPassword(){getPreferences(MODE_PRIVATE).edit().remove("drivePassword").apply();}
- @JavascriptInterface public void reconnect(){runOnUiThread(()->{com.google.android.gms.auth.api.identity.AuthorizationRequest req=com.google.android.gms.auth.api.identity.AuthorizationRequest.builder().setRequestedScopes(java.util.Arrays.asList(new com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.file"),new com.google.android.gms.common.api.Scope("https://www.googleapis.com/auth/drive.appdata"))).build();com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(MainActivity.this).authorize(req).addOnSuccessListener(r->{if(!r.hasResolution())authorized(r);else driveEvent("error","Reconnect Google Drive");}).addOnFailureListener(e->driveEvent("error","Reconnect Google Drive"));});}
+ @JavascriptInterface public void reconnect(){runOnUiThread(()->{com.google.android.gms.auth.api.identity.AuthorizationRequest req=driveAuthorizationRequest(selectedDriveAccount());com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(MainActivity.this).authorize(req).addOnSuccessListener(r->{if(!r.hasResolution())authorized(r);else driveEvent("error","Reconnect Google Drive");}).addOnFailureListener(e->driveEvent("error","Reconnect Google Drive"));});}
 
- @JavascriptInterface public void connect(){runOnUiThread(()->authorizeDrive());}
- @JavascriptInterface public void disconnect(){driveToken=null;driveEvent("disconnected","");}
+ @JavascriptInterface public void connect(){runOnUiThread(()->chooseDriveAccount());}
+ @JavascriptInterface public void disconnect(){runOnUiThread(()->{if(driveBusy||pendingDriveAccount!=null){driveEvent("error","Drive busy / Operazione Drive in corso");return;}driveToken=null;getPreferences(MODE_PRIVATE).edit().remove("driveAccount").apply();driveEvent("disconnected","");});}
  @JavascriptInterface public boolean supportsComplete(){return true;}
  @JavascriptInterface public void uploadComplete(String device,String payload){runOnUiThread(()->{
   if(driveBusy||driveToken==null){driveEvent("error","Drive not ready");return;}
@@ -465,7 +485,8 @@ public class MainActivity extends BridgeActivity {
  @Override public void onStop(){if(dictationId!=null)endDictation(dictationId,"end","");super.onStop();if(!authenticating&&protectedDiary()){unlocked=false;getBridge().getWebView().setVisibility(android.view.View.INVISIBLE);}}
  @Override public void onActivityResult(int request,int result,android.content.Intent data){
   super.onActivityResult(request,result,data);
-  if(request==503){try{if(result==RESULT_OK)authorized(com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data));else driveEvent("error","Authorization cancelled");}catch(Exception e){driveEvent("error","Authorization failed");}}
+  if(request==513){if(result==RESULT_OK&&data!=null){String account=data.getStringExtra(android.accounts.AccountManager.KEY_ACCOUNT_NAME);if(account!=null&&!account.isEmpty())authorizeDrive(account);else driveEvent("error","Google account not selected");}else driveEvent("error","Account selection cancelled");}
+  if(request==503){try{if(result==RESULT_OK)authorized(com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data));else{pendingDriveAccount=null;driveEvent("error","Authorization cancelled");}}catch(Exception e){pendingDriveAccount=null;driveEvent("error","Authorization failed");}}
   if(request==504){byte[] pdf=pendingPdf;pendingPdf=null;if(result==RESULT_OK&&data!=null&&data.getData()!=null&&pdf!=null){try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){if(out==null)throw new java.io.IOException();out.write(pdf);android.widget.Toast.makeText(this,"PDF salvato / PDF saved",1).show();}catch(Exception e){android.widget.Toast.makeText(this,"PDF non salvato / PDF failed",1).show();}}}
   if(request==EXPORT_ZIP){final java.io.File source; synchronized(this){source=pendingZip;pendingZip=null;zipPicker=false;}if(source!=null){if(result==RESULT_OK&&data!=null&&data.getData()!=null){final android.net.Uri uri=data.getData();new Thread(()->{try(java.io.InputStream in=new java.io.FileInputStream(source);java.io.OutputStream out=getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new java.io.IOException();byte[] buffer=new byte[65536];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);out.flush();runOnUiThread(()->android.widget.Toast.makeText(this,"ZIP salvato / ZIP saved",1).show());}catch(Exception e){runOnUiThread(()->android.widget.Toast.makeText(this,"ZIP non salvato / ZIP failed",1).show());}finally{source.delete();}}).start();}else source.delete();}}
   if(request==EXPORT){
