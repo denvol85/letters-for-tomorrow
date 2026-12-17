@@ -1,5 +1,5 @@
 /* Preview: model and WASM served from this origin; browser-compatible JS module from pinned CDN. PCM stays in the worker. */
-let engine=null, loading=null, failedResource='', manifestPromise=null, activeModel='base';
+let engine=null, Streamer=null, loading=null, failedResource='', manifestPromise=null, activeModel='base';
 const rawFetch=self.fetch.bind(self);
 // Android's packaged WebView has no bundled model weights. Fetch only public static assets from the test deployment.
 const modelOrigin=self.location.hostname==='localhost'?'https://voice-memories-test-letters-for-tomorrow.denise-vollaro1.workers.dev':self.location.origin;
@@ -30,8 +30,8 @@ self.onmessage=async({data})=>{
   if(!engine){
    self.postMessage({type:'loading'});
    if(!loading)loading=(async()=>{
-    const {pipeline,env}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1');
-    env.allowLocalModels=true;env.allowRemoteModels=false;env.localModelPath=base.href;env.useBrowserCache=true;
+    const {pipeline,env,WhisperTextStreamer}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1');
+    Streamer=WhisperTextStreamer;env.allowLocalModels=true;env.allowRemoteModels=false;env.localModelPath=base.href;env.useBrowserCache=true;
     if(env.backends?.onnx?.wasm){env.backends.onnx.wasm.numThreads=1;env.backends.onnx.wasm.proxy=false;env.backends.onnx.wasm.wasmPaths=runtimeBase.href}
     stage='model';self.postMessage({type:'model'});
     return pipeline('automatic-speech-recognition','Xenova/whisper-'+activeModel,{device:'wasm',dtype:'q8',progress_callback:p=>{if(p.status==='progress'&&Number.isFinite(p.progress))self.postMessage({type:'progress',percent:Math.round(p.progress)})}});
@@ -39,7 +39,8 @@ self.onmessage=async({data})=>{
    try{engine=await loading}catch(e){loading=null;throw e}
   }
   stage='inference';self.postMessage({type:'working'});
-  const opts={task:'transcribe',do_sample:false,num_beams:3,condition_on_prev_tokens:false};if(data.samples.length>25*16000){opts.chunk_length_s=25;opts.stride_length_s=4;}if(data.language!=='auto')opts.language=data.language;
+  const opts={task:'transcribe',do_sample:false,num_beams:data.lightweight?1:3,condition_on_prev_tokens:false};if(data.samples.length>25*16000){opts.chunk_length_s=25;opts.stride_length_s=4;}if(data.language!=='auto')opts.language=data.language;
+  if(data.lightweight&&Streamer){let count=0;opts.streamer=new Streamer(engine.tokenizer,{skip_prompt:true,callback_function:()=>{},token_callback_function:()=>{count++;if(count===1||count%5===0)self.postMessage({type:'tokens',count})}})}
   const result=await engine(data.samples,opts);self.postMessage({type:'done',text:String(result.text||'').trim()});
  }catch(e){let message=String(e?.message||e);if(failedResource&&!message.includes(failedResource))message+=' — '+failedResource;self.postMessage({type:'error',message:stage+': '+message})}
 };
