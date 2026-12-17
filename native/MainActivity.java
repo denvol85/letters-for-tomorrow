@@ -134,13 +134,13 @@ public class MainActivity extends BridgeActivity {
  }
 
  // Export-only QR copies. Never share original backups or their parent folders.
- private java.io.File qrTemp; private java.io.OutputStream qrStream; private long qrLength; private String qrName,qrMime,qrRequest;private boolean qrProtected,qrUploading;
+ private java.io.File qrTemp; private java.io.OutputStream qrStream; private long qrLength; private String qrName,qrMime,qrRequest;private boolean qrProtected,qrUploading;private String qrRecoveryCode="",qrRecoveryTitle="",qrReplaceId="";private java.io.File qrRecoveryReadFile;private String qrRecoveryReadRequest="",qrRecoveryReadTarget="";
  private static final long QR_MAX=64L*1024*1024+2048;
- private synchronized void clearQr(){if(qrStream!=null){try{qrStream.close();}catch(Exception ignored){}qrStream=null;}if(qrTemp!=null){qrTemp.delete();qrTemp=null;}qrRequest=null;qrUploading=false;}
+ private synchronized void clearQr(){if(qrStream!=null){try{qrStream.close();}catch(Exception ignored){}qrStream=null;}if(qrTemp!=null){qrTemp.delete();qrTemp=null;}qrRequest=null;qrUploading=false;qrRecoveryCode="";qrRecoveryTitle="";qrReplaceId="";}
  private void qrEvent(String id,String url,String error){runOnUiThread(()->getBridge().getWebView().evaluateJavascript("window.lftQrUploadResult&&window.lftQrUploadResult("+org.json.JSONObject.quote(id)+","+org.json.JSONObject.quote(url)+","+org.json.JSONObject.quote(error)+")",null));}
- private String qrUploadBytes(java.io.File file,String name,String mime,String folder)throws Exception{
+ private String qrUploadBytes(java.io.File file,String name,String mime,String folder,boolean recoverable)throws Exception{
   String boundary="lft_"+java.util.UUID.randomUUID();
-  String meta=new org.json.JSONObject().put("name",name).put("mimeType",mime).put("parents",new org.json.JSONArray().put(folder)).put("appProperties",new org.json.JSONObject().put("lftQrCopy","1")).toString();
+  String meta=new org.json.JSONObject().put("name",name).put("mimeType",mime).put("parents",new org.json.JSONArray().put(folder)).put("appProperties",new org.json.JSONObject().put("lftQrCopy","1").put("lftQrRecovery",recoverable?"1":"0")).toString();
   byte[] head=("--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+meta+"\r\n--"+boundary+"\r\nContent-Type: "+mime+"\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
   byte[] tail=("\r\n--"+boundary+"--\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
   java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id").openConnection();
@@ -150,13 +150,14 @@ public class MainActivity extends BridgeActivity {
    try(java.io.InputStream in=c.getInputStream();java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] bytes=new byte[8192];int n;while((n=in.read(bytes))!=-1)out.write(bytes,0,n);return new org.json.JSONObject(out.toString("UTF-8")).getString("id");}
   }finally{c.disconnect();}
  }
- private String qrUpload(java.io.File file,String name,String mime,boolean protect)throws Exception{
+ private String qrUpload(java.io.File file,String name,String mime,boolean protect,String code,String title)throws Exception{
   if(protect){byte[] prefix=new byte[9];try(java.io.DataInputStream in=new java.io.DataInputStream(new java.io.FileInputStream(file))){in.readFully(prefix);}String magic=new String(prefix,java.nio.charset.StandardCharsets.US_ASCII);if(!magic.equals("LFTVOICE1")&&!magic.equals("LFTVOICE2"))throw new java.io.IOException("Expected encrypted voice file");}
   String folder=driveFolder("Ricordi vocali QR",driveFolder("Letters for Tomorrow",null,"root"),"qrCopies");
   String id=null,base="https://www.googleapis.com/drive/v3/files/";
   try{
-   try{id=qrUploadBytes(file,name,mime,folder);}catch(java.io.IOException e){if(!"Drive HTTP 401".equals(e.getMessage()))throw e;freshDriveToken(true);id=qrUploadBytes(file,name,mime,folder);}
+   try{id=qrUploadBytes(file,name,mime,folder,!code.isEmpty());}catch(java.io.IOException e){if(!"Drive HTTP 401".equals(e.getMessage()))throw e;freshDriveToken(true);id=qrUploadBytes(file,name,mime,folder,!code.isEmpty());}
    if(!id.matches("[A-Za-z0-9_-]+"))throw new java.io.IOException("Invalid Drive file ID");
+   if(!code.isEmpty())saveQrRecovery(id,code,title);
    driveRequest(base+id+"/permissions","POST",new org.json.JSONObject().put("type","anyone").put("role","reader").put("allowFileDiscovery",false).toString(),"application/json");
    org.json.JSONObject result=new org.json.JSONObject(driveRequest(base+id+"?fields=id,webViewLink,resourceKey","GET",null,null));
    String link=result.optString("webViewLink","");if(link.isEmpty()){link="https://drive.google.com/file/d/"+id+"/view";String key=result.optString("resourceKey","");if(!key.isEmpty())link+="?resourcekey="+java.net.URLEncoder.encode(key,"UTF-8");}
@@ -191,6 +192,72 @@ public class MainActivity extends BridgeActivity {
   return recoveryKeyRead(id);
  }
  private void recoveryEvent(String request,String value,String error){runOnUiThread(()->getBridge().getWebView().evaluateJavascript("window.lftRecoveryResult&&window.lftRecoveryResult("+org.json.JSONObject.quote(request)+","+org.json.JSONObject.quote(value)+","+org.json.JSONObject.quote(error)+")",null));}
+
+ // QR recovery secrets are stored only in the authenticated appDataFolder.
+ private boolean validQrId(String id){return id!=null&&id.matches("[A-Za-z0-9_-]{10,150}");}
+ private boolean validQrCode(String code){return code!=null&&code.matches("(?i)[a-f0-9]{32}");}
+ private void saveQrRecovery(String fileId,String code,String title)throws Exception{
+  if(!validQrId(fileId)||!validQrCode(code))throw new java.io.IOException("Invalid QR recovery data");
+  String boundary="lft_"+java.util.UUID.randomUUID();
+  String safeTitle=title==null?"Voice memory":title.replaceAll("[\\p{Cntrl}]"," ").trim();
+  if(safeTitle.length()>160)safeTitle=safeTitle.substring(0,160);
+  if(safeTitle.isEmpty())safeTitle="Voice memory";
+  String meta=new org.json.JSONObject().put("name",safeTitle).put("parents",new org.json.JSONArray().put("appDataFolder")).put("appProperties",new org.json.JSONObject().put("lftQrRecovery","1").put("fileId",fileId)).toString();
+  String data=new org.json.JSONObject().put("version",1).put("fileId",fileId).put("code",code).toString();
+  String body="--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+meta+"\r\n--"+boundary+"\r\nContent-Type: application/json\r\n\r\n"+data+"\r\n--"+boundary+"--\r\n";
+  driveRequest("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id","POST",body,"multipart/related; boundary="+boundary);
+ }
+ private org.json.JSONObject qrOwnerMeta(String id)throws Exception{
+  if(!validQrId(id))throw new java.io.IOException("Invalid file ID");
+  org.json.JSONObject m=new org.json.JSONObject(driveRequest("https://www.googleapis.com/drive/v3/files/"+id+"?fields=id,ownedByMe,trashed,mimeType,appProperties,capabilities(canEdit),size","GET",null,null));
+  org.json.JSONObject p=m.optJSONObject("appProperties"),c=m.optJSONObject("capabilities");
+  if(m.optBoolean("trashed")||!m.optBoolean("ownedByMe")||c==null||!c.optBoolean("canEdit")||p==null||!"1".equals(p.optString("lftQrCopy"))||!"1".equals(p.optString("lftQrRecovery"))||!"application/octet-stream".equals(m.optString("mimeType")))throw new java.io.IOException("Recoverable QR not owned by this Google account");
+  return m;
+ }
+ private org.json.JSONObject readQrRecovery(String id)throws Exception{
+  if(!validQrId(id))throw new java.io.IOException("Invalid recovery entry");
+  String base="https://www.googleapis.com/drive/v3/files/"+id;
+  org.json.JSONObject m=new org.json.JSONObject(driveRequest(base+"?fields=id,spaces,trashed,appProperties","GET",null,null));
+  org.json.JSONObject p=m.optJSONObject("appProperties");
+  if(m.optBoolean("trashed")||m.optJSONArray("spaces")==null||!m.optJSONArray("spaces").toString().contains("\"appDataFolder\"")||p==null||!"1".equals(p.optString("lftQrRecovery")))throw new java.io.IOException("Private recovery entry unavailable");
+  org.json.JSONObject data=new org.json.JSONObject(driveRequest(base+"?alt=media","GET",null,null));
+  String target=data.optString("fileId"),code=data.optString("code");
+  if(data.optInt("version")!=1||!validQrId(target)||!target.equals(p.optString("fileId"))||!validQrCode(code))throw new java.io.IOException("Invalid recovery entry");
+  qrOwnerMeta(target);return data;
+ }
+ private String listQrRecovery()throws Exception{
+  String base="https://www.googleapis.com/drive/v3/files",query="trashed = false and appProperties has { key='lftQrRecovery' and value='1' }",next="";
+  org.json.JSONArray result=new org.json.JSONArray();
+  do{
+   String url=base+"?spaces=appDataFolder&q="+java.net.URLEncoder.encode(query,"UTF-8")+"&fields=nextPageToken,files(id,name,createdTime,appProperties)&orderBy=createdTime%20desc&pageSize=100"+(next.isEmpty()?"":"&pageToken="+java.net.URLEncoder.encode(next,"UTF-8"));
+   org.json.JSONObject response=new org.json.JSONObject(driveRequest(url,"GET",null,null));org.json.JSONArray files=response.getJSONArray("files");
+   for(int i=0;i<files.length();i++){org.json.JSONObject f=files.getJSONObject(i),p=f.optJSONObject("appProperties");if(p!=null&&validQrId(f.optString("id"))&&validQrId(p.optString("fileId")))result.put(new org.json.JSONObject().put("id",f.getString("id")).put("fileId",p.getString("fileId")).put("title",f.optString("name")).put("created",f.optString("createdTime")));}
+   next=response.optString("nextPageToken","");
+  }while(!next.isEmpty());
+  return result.toString();
+ }
+ private synchronized void clearQrRecoveryRead(){if(qrRecoveryReadFile!=null){qrRecoveryReadFile.delete();qrRecoveryReadFile=null;}qrRecoveryReadRequest="";qrRecoveryReadTarget="";}
+ private void downloadQrCipher(String id,java.io.File file)throws Exception{
+  for(int attempt=0;attempt<2;attempt++){
+   java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL("https://www.googleapis.com/drive/v3/files/"+id+"?alt=media").openConnection();
+   try{c.setConnectTimeout(20000);c.setReadTimeout(120000);c.setRequestProperty("Authorization","Bearer "+driveToken);int status=c.getResponseCode();if(status==401&&attempt==0){freshDriveToken(true);continue;}if(status!=200)throw new java.io.IOException("Drive HTTP "+status);
+    try(java.io.InputStream in=c.getInputStream();java.io.OutputStream out=new java.io.FileOutputStream(file)){byte[] b=new byte[65536];long total=0;int n;while((n=in.read(b))!=-1){total+=n;if(total>QR_MAX)throw new java.io.IOException("QR file too large");out.write(b,0,n);}}return;
+   }finally{c.disconnect();}
+  }throw new java.io.IOException("Drive download failed");
+ }
+ private String replaceQrCipher(java.io.File file,String id)throws Exception{
+  qrOwnerMeta(id);
+  byte[] prefix=new byte[9];try(java.io.DataInputStream in=new java.io.DataInputStream(new java.io.FileInputStream(file))){in.readFully(prefix);}
+  if(!"LFTVOICE2".equals(new String(prefix,java.nio.charset.StandardCharsets.US_ASCII)))throw new java.io.IOException("Expected recoverable encrypted audio");
+  for(int attempt=0;attempt<2;attempt++){
+   java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL("https://www.googleapis.com/upload/drive/v3/files/"+id+"?uploadType=media&fields=id").openConnection();
+   try{c.setConnectTimeout(20000);c.setReadTimeout(120000);c.setRequestMethod("PATCH");c.setRequestProperty("Authorization","Bearer "+driveToken);c.setRequestProperty("Content-Type","application/octet-stream");c.setDoOutput(true);c.setFixedLengthStreamingMode(file.length());
+    try(java.io.OutputStream out=c.getOutputStream();java.io.InputStream in=new java.io.FileInputStream(file)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
+    int status=c.getResponseCode();if(status==401&&attempt==0){freshDriveToken(true);continue;}if(status<200||status>=300)throw new java.io.IOException("Drive HTTP "+status);return id;
+   }finally{c.disconnect();}
+  }throw new java.io.IOException("Drive update failed");
+ }
+ private void qrRecoveryEvent(String request,String value,String error){runOnUiThread(()->getBridge().getWebView().evaluateJavascript("window.lftQrRecoveryResult&&window.lftQrRecoveryResult("+org.json.JSONObject.quote(request)+","+org.json.JSONObject.quote(value)+","+org.json.JSONObject.quote(error)+")",null));}
  public class DiaryDrive {
  @JavascriptInterface public boolean isDriveBusy(){return driveBusy;}
  @JavascriptInterface public boolean supportsRecovery(){return true;}
@@ -201,6 +268,35 @@ public class MainActivity extends BridgeActivity {
    final String v=value,msg=error;runOnUiThread(()->{driveBusy=false;if(!shareUnlocked())recoveryEvent(request,"","Unlock the app");else recoveryEvent(request,v,msg);});
   },"lft-recovery-key").start();
  });}
+
+
+ @JavascriptInterface public boolean supportsQrRecovery(){return true;}
+ @JavascriptInterface public boolean beginRecoverableVoiceQr(String request,String name,long size,String code,String title){synchronized(MainActivity.this){
+  if(!validQrCode(code)||!beginVoiceQr(request,name,"application/octet-stream",size,true))return false;
+  qrRecoveryCode=code;qrRecoveryTitle=title;return true;
+ }}
+ @JavascriptInterface public void listRecoverableVoiceQr(String request){runOnUiThread(()->{
+  if(!request.matches("[A-Za-z0-9_-]{1,80}")||!shareUnlocked()||driveBusy||driveToken==null){qrRecoveryEvent(request,"","Drive not ready");return;}
+  driveBusy=true;new Thread(()->{String value="",error="";try{value=listQrRecovery();}catch(Exception e){error="Cannot list QR recovery entries: "+e.getMessage();}final String v=value,msg=error;runOnUiThread(()->{driveBusy=false;qrRecoveryEvent(request,shareUnlocked()?v:"",shareUnlocked()?msg:"Unlock the app");});},"lft-qr-list").start();
+ });}
+ @JavascriptInterface public void readRecoverableVoiceQr(String request,String registryId){runOnUiThread(()->{
+  if(!request.matches("[A-Za-z0-9_-]{1,80}")||!shareUnlocked()||driveBusy||driveToken==null){qrRecoveryEvent(request,"","Drive not ready");return;}
+  clearQrRecoveryRead();driveBusy=true;new Thread(()->{String value="",error="";java.io.File file=null;
+   try{org.json.JSONObject data=readQrRecovery(registryId);String id=data.getString("fileId");file=java.io.File.createTempFile("lft-qr-read-",".tmp",getCacheDir());downloadQrCipher(id,file);byte[] prefix=new byte[9];try(java.io.DataInputStream in=new java.io.DataInputStream(new java.io.FileInputStream(file))){in.readFully(prefix);}if(!"LFTVOICE2".equals(new String(prefix,java.nio.charset.StandardCharsets.US_ASCII)))throw new java.io.IOException("Not a recoverable QR file");
+    synchronized(MainActivity.this){qrRecoveryReadFile=file;qrRecoveryReadRequest=request;qrRecoveryReadTarget=id;}value=new org.json.JSONObject().put("code",data.getString("code")).put("size",file.length()).put("fileId",id).toString();file=null;
+   }catch(Exception e){error="QR recovery unavailable: "+e.getMessage();}finally{if(file!=null)file.delete();}
+   final String v=value,msg=error;runOnUiThread(()->{driveBusy=false;if(!shareUnlocked()){clearQrRecoveryRead();qrRecoveryEvent(request,"","Unlock the app");}else qrRecoveryEvent(request,v,msg);});
+  },"lft-qr-read").start();
+ });}
+ @JavascriptInterface public String readQrRecoveryChunk(String request,long offset,int count){synchronized(MainActivity.this){
+  if(!shareUnlocked()||qrRecoveryReadFile==null||!request.equals(qrRecoveryReadRequest)||offset<0||count<1||count>196608||offset+count>qrRecoveryReadFile.length())return "";
+  try(java.io.RandomAccessFile f=new java.io.RandomAccessFile(qrRecoveryReadFile,"r")){byte[] b=new byte[count];f.seek(offset);f.readFully(b);return android.util.Base64.encodeToString(b,android.util.Base64.NO_WRAP);}catch(Exception e){return "";}
+ }}
+ @JavascriptInterface public boolean beginQrRecoveryReplace(String request,String readRequest,long size){synchronized(MainActivity.this){
+  if(qrRecoveryReadFile==null||!readRequest.equals(qrRecoveryReadRequest)||!validQrId(qrRecoveryReadTarget)||!beginVoiceQr(request,"Ricordo-protetto.lftaudio","application/octet-stream",size,true))return false;
+  qrReplaceId=qrRecoveryReadTarget;return true;
+ }}
+ @JavascriptInterface public void closeQrRecoveryRead(String request){synchronized(MainActivity.this){if(request.equals(qrRecoveryReadRequest))clearQrRecoveryRead();}}
 
  @JavascriptInterface public boolean supportsVoiceQr(){return true;}
  @JavascriptInterface public boolean beginVoiceQr(String request,String name,String mime,long size,boolean protect){synchronized(MainActivity.this){
@@ -219,7 +315,7 @@ public class MainActivity extends BridgeActivity {
  }
  runOnUiThread(()->{
   if(driveBusy||driveToken==null||!shareUnlocked()){clearQr();qrEvent(id,"","Drive not ready");return;}
-  driveBusy=true;new Thread(()->{String url="",error="";try{url=qrUpload(qrTemp,qrName,qrMime,qrProtected);}catch(Exception e){error=String.valueOf(e.getMessage());}finally{clearQr();final String result=url,message=error;runOnUiThread(()->{driveBusy=false;qrEvent(id,result,message);});}},"lft-qr-upload").start();
+  driveBusy=true;new Thread(()->{String url="",error="";try{url=qrReplaceId.isEmpty()?qrUpload(qrTemp,qrName,qrMime,qrProtected,qrRecoveryCode,qrRecoveryTitle):replaceQrCipher(qrTemp,qrReplaceId);}catch(Exception e){error=String.valueOf(e.getMessage());}finally{clearQr();final String result=url,message=error;runOnUiThread(()->{driveBusy=false;qrEvent(id,result,message);});}},"lft-qr-upload").start();
  });return true;}
 
  @JavascriptInterface public boolean rememberPassword(String password){try{javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");c.init(javax.crypto.Cipher.ENCRYPT_MODE,backupKey());String v=android.util.Base64.encodeToString(c.getIV(),2)+":"+android.util.Base64.encodeToString(c.doFinal(password.getBytes(java.nio.charset.StandardCharsets.UTF_8)),2);return getPreferences(MODE_PRIVATE).edit().putString("drivePassword",v).commit();}catch(Exception e){return false;}}
