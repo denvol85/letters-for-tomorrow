@@ -3,7 +3,7 @@
 'use strict';
 const t=(it,eng)=>document.documentElement.lang==='en'?eng:it;
 const isPremium=()=>typeof commercialPremium!=='undefined'&&commercialPremium;
-let transcriptModels=new Map(), transcriptLanguages=new Map(), transcriptionMessages=new Map(), usedTranscripts=[], transcriptWorker=null, cancelTranscription=null, testPremium=false, records=[], folders=[], currentFolder='all', database, busy=false, recorder, stream, timer, started=0, stopTask, urls=[];
+let transcriptModels=new Map(), transcriptLanguages=new Map(), transcriptionMessages=new Map(), usedTranscripts=[], transcriptWorker=null, cancelTranscription=null, testPremium=false, records=[], allRecords=[], trashEvents=[], folders=[], currentFolder='all', database, busy=false, recorder, stream, timer, started=0, stopTask, urls=[];
 const max=5, limitSeconds=120;
 const locale=()=>t('it-IT','en-GB');const formatDate=value=>new Date(value).toLocaleDateString(locale());const formatTime=value=>new Date(value).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});const formatDateTime=value=>formatDate(value)+' · '+formatTime(value);
 function displayTitle(r){const original=r.title||'';if(r.autoTitle===true)return t('Ricordo vocale','Voice memory')+' '+formatDateTime(r.created);if(r.autoTitle===false)return original;const d=new Date(r.created);const legacyDates=new Set(['it-IT','en-GB','en-US'].map(l=>d.toLocaleDateString(l)));if([...legacyDates].some(date=>original==='Ricordo vocale '+date||original==='Voice memory '+date))return t('Ricordo vocale','Voice memory')+' '+formatDateTime(r.created);return original}
@@ -30,7 +30,7 @@ test.type='checkbox';test.onchange=()=>{testPremium=test.checked;draw()};testLab
 const header=node('div',null,'vmHeader');header.append(title,close);actions.append(rec,imp);dialog.append(header,notice,testLabel,count,folderChooser,actions,file,status,listTitle,list);document.body.append(dialog);
 const dbReady=new Promise((resolve,reject)=>{const req=indexedDB.open('lft-voice-test',3);req.onupgradeneeded=()=>{const d=req.result;if(!d.objectStoreNames.contains('audio'))d.createObjectStore('audio',{keyPath:'id'});if(!d.objectStoreNames.contains('folders'))d.createObjectStore('folders',{keyPath:'id'});if(!d.objectStoreNames.contains('prefs'))d.createObjectStore('prefs',{keyPath:'id'})};req.onsuccess=()=>{database=req.result;resolve()};req.onerror=()=>reject(req.error)});
 function reqResult(req){return new Promise((resolve,reject)=>{req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
-async function load(){await dbReady;const tx=database.transaction(['audio','folders','prefs']);let usage;[records,folders,usage]=await Promise.all([reqResult(tx.objectStore('audio').getAll()),reqResult(tx.objectStore('folders').getAll()),reqResult(tx.objectStore('prefs').get('transcription'))]);usedTranscripts=usage?.ids||[];records.sort((a,b)=>b.created-a.created);folders.sort((a,b)=>a.name.localeCompare(b.name));if(currentFolder!=='all'&&currentFolder!==''&&!folders.some(f=>f.id===currentFolder))currentFolder=''}
+async function load(){await dbReady;const tx=database.transaction(['audio','folders','prefs']);let usage,trash;[allRecords,folders,usage,trash]=await Promise.all([reqResult(tx.objectStore('audio').getAll()),reqResult(tx.objectStore('folders').getAll()),reqResult(tx.objectStore('prefs').get('voiceTrash'))]);trashEvents=mergeVoiceTrash(trash?.events,[]);records=await filterActiveAudio(allRecords,trashEvents);usedTranscripts=usage?.ids||[];records.sort((a,b)=>b.created-a.created);folders.sort((a,b)=>a.name.localeCompare(b.name));if(currentFolder!=='all'&&currentFolder!==''&&!folders.some(f=>f.id===currentFolder))currentFolder=''}
 function folderOf(r){return folders.some(f=>f.id===r.folderId)?r.folderId:''}
 function uid(){return crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2)}
 async function folderWrite(action,value){await dbReady;const tx=database.transaction('folders','readwrite');const done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error('Transaction aborted'));tx.onerror=()=>reject(tx.error)});tx.objectStore('folders')[action](value);await done;voiceChanged()}
@@ -41,7 +41,7 @@ async function renameFolder(f){if(busy)return;const name=prompt(t('Rinomina cart
 async function deleteFolder(f){if(busy||!confirm(t('Eliminare la cartella? Gli audio saranno conservati in Senza cartella.','Delete this folder? Audio will be kept in Unfiled.')))return;await mutate(async()=>{const tx=database.transaction(['audio','folders'],'readwrite');const done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error('Transaction aborted'));tx.onerror=()=>reject(tx.error)});const a=tx.objectStore('audio');for(const r of records.filter(r=>r.folderId===f.id))a.put(stampVoiceEdit({...r,folderId:''},r));tx.objectStore('folders').delete(f.id);await done;voiceChanged();if(currentFolder===f.id)currentFolder='';status.textContent=t('Cartella eliminata. Audio conservati.','Folder deleted. Audio kept.')})}
 function folderOptions(select,selected,all=false){select.replaceChildren();const options=[...(all?[['all',t('Tutti i ricordi','All memories')]]:[]),['',t('Senza cartella','Unfiled')],...folders.map(f=>[f.id,f.name])];for(const [value,name] of options){const option=node('option',name);option.value=value;select.append(option)}select.value=selected}
 function drawFolders(){folderTitle.textContent=t('Le mie cartelle','My folders');newFolder.textContent=t('+ Nuova cartella','+ New folder');newFolder.disabled=busy;folderRows.replaceChildren();const entries=[{id:'all',name:t('Tutti i ricordi','All memories')},{id:'',name:t('Senza cartella','Unfiled')},...folders];for(const f of entries){const row=node('div',null,'vmFolderRow'),n=f.id==='all'?records.length:records.filter(r=>folderOf(r)===f.id).length;const button=btn((f.id==='all'?'≡ ':'▱ ')+f.name+' ('+n+')',()=>{currentFolder=f.id;expandedVoiceId=null;folderChooser.open=false;draw()});button.setAttribute('aria-pressed',String(currentFolder===f.id));button.disabled=busy;row.append(button);if(f.id&&f.id!=='all'){const edit=btn('✎',()=>renameFolder(f)),del=btn('×',()=>deleteFolder(f));edit.setAttribute('aria-label',t('Rinomina cartella','Rename folder')+' '+f.name);del.setAttribute('aria-label',t('Elimina cartella','Delete folder')+' '+f.name);edit.disabled=del.disabled=busy;row.append(edit,del)}folderRows.append(row)}destinationLabel.textContent=t('Salva i nuovi audio in','Save new audio to');folderOptions(destination,currentFolder==='all'?'':currentFolder);destination.disabled=busy;listTitle.textContent=entries.find(f=>f.id===currentFolder)?.name||t('Tutti i ricordi','All memories');const n=currentFolder==='all'?records.length:records.filter(r=>folderOf(r)===currentFolder).length;folderSummary.textContent=t('Cartelle','Folders')+' · '+listTitle.textContent+' ('+n+')'}
-async function write(action,value){await dbReady;const tx=database.transaction('audio','readwrite');const done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error('Transaction aborted'));tx.onerror=()=>reject(tx.error)});const store=tx.objectStore('audio');if(action==='put'){const old=await reqResult(store.get(value.id));value=stampVoiceEdit(value,old)}store[action](value);await done;voiceChanged()}
+async function write(action,value){if(action==='delete')return changeVoiceTrash(value,'trash');await dbReady;const tx=database.transaction('audio','readwrite');const done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error('Transaction aborted'));tx.onerror=()=>reject(tx.error)});const store=tx.objectStore('audio');if(action==='put'){const old=await reqResult(store.get(value.id));value=stampVoiceEdit(value,old)}store[action](value);await done;voiceChanged()}
 function fail(e){status.textContent=t('Operazione non riuscita: ','Operation failed: ')+(e?.message||String(e))}
 function canAdd(){if(busy)return false;if(!premium()&&records.length>=max){status.textContent=t('Hai raggiunto i 5 ricordi gratuiti. Prova Premium per aggiungerne altri.','You reached 5 free memories. Try Premium to add more.');return false}return true}
 function secondsLabel(n){return Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')}
@@ -116,7 +116,7 @@ function transcriptPanel(r){
  automatic.disabled=save.disabled=copy.disabled=language.disabled=model.disabled=editor.disabled=busy;
  box.append(heading,quota,language,model);if(lightweightWhisper())box.append(node('small',t('Dispositivo meno potente: modalità compatibile automatica. Consigliato Whisper Base.','Lower-powered device: automatic compatibility mode. Whisper Base recommended.')));box.append(automatic,progress,editor,save,copy);if(r.transcriptModel)box.append(node('small',t('Ultimo modello: ','Last model: ')+r.transcriptModel));if(r.previousTranscript){const prev=node('details'),summary=node('summary',t('Confronta con il testo precedente','Compare with previous text')),body=node('p',r.previousTranscript);body.style.whiteSpace='pre-wrap';prev.append(summary,node('small',r.previousTranscriptModel||''),body,btn(t('Ripristina testo precedente','Restore previous text'),()=>{editor.value=r.previousTranscript;editor.focus()}));box.append(prev)}if(Array.isArray(r.syncTranscriptHistory)&&r.syncTranscriptHistory.length){const history=node('details');history.append(node('summary',t('Altre trascrizioni conservate','Other saved transcripts')));for(const value of r.syncTranscriptHistory){if(typeof value!=='string')continue;const p=node('p',value);p.style.whiteSpace='pre-wrap';history.append(p,btn(t('Usa questo testo','Use this text'),()=>{editor.value=value;editor.focus()}))}box.append(history)}return box
 }
-function draw(){h.textContent=t('Ricordi vocali','Voice Memories');sub.textContent=t('Alcuni ricordi meritano di essere ascoltati.','Some memories are meant to be heard.');open.textContent=t('Apri ricordi vocali','Open voice memories');title.textContent=h.textContent;close.textContent='×';close.setAttribute('aria-label',t('Chiudi','Close'));imp.textContent=t('Importa audio','Import audio');notice.textContent=t('PROTOTIPO: usa solo audio di prova. Audio e collegamenti inclusi nel backup cifrato manuale. QR opzionali con link cloud personale. Drive completo richiede la nuova versione Android.','PROTOTYPE: use test recordings only. Audio and links included in manual encrypted backup. Optional QR codes use personal cloud links. Complete Drive support requires the new Android version.');testLabel.lastChild.textContent=t('Simula Premium (solo prova, nessun acquisto)','Simulate Premium (test only, no purchase)');test.disabled=busy;count.textContent=premium()?t('Premium: audio illimitati','Premium: unlimited audio'):records.length+' / '+max+' '+t('ricordi gratuiti','free voice memories');rec.disabled=busy&&!recorder;imp.disabled=busy;rec.textContent=recorder?t('Ferma registrazione','Stop recording'):t('● Registra','● Record');clearURLs();list.replaceChildren();if(!dialog.open)return;drawFolders();const visible=records.filter(r=>currentFolder==='all'||folderOf(r)===currentFolder);if(letterMode){visible.sort((a,b)=>Number(linksOf(b).some(k=>linkMatches(k,letterMode)))-Number(linksOf(a).some(k=>linkMatches(k,letterMode))));const p=node('p',t('Stai scegliendo audio per: ','Choosing audio for: ')+letterMode.title);list.append(p)}if(!visible.length)list.append(node('p',t('Nessun ricordo in questa cartella.','No memories in this folder.')));if(!visible.some(r=>r.id===expandedVoiceId))expandedVoiceId=null;for(const r of visible){const a=node('article'),label=node('strong',displayTitle(r)),meta=node('small',formatDateTime(r.created)+' · '+secondsLabel(r.duration)),audio=node('audio',null,'vmCompactAudio');audio.controls=true;audio.preload='none';const url=URL.createObjectURL(r.blob);urls.push(url);audio.src=url;const rename=btn(t('Rinomina','Rename'),async()=>{const n=prompt(t('Titolo','Title'),displayTitle(r));if(n?.trim()){try{await write('put',{...r,title:n.trim(),autoTitle:false});await load();draw()}catch(e){fail(e)}}});const download=btn(t('Esporta audio','Export audio'),()=>{const link=node('a');link.href=url;link.download=r.filename;document.body.append(link);link.click();link.remove()});const del=btn(t('Elimina','Delete'),async()=>{if(confirm(t('Eliminare definitivamente questo audio e tutti i suoi collegamenti alle lettere?','Permanently delete this audio and all its letter links?'))){try{await write('delete',r.id);await load();draw()}catch(e){fail(e)}}});const moveLabel=node('label',t('Sposta in cartella','Move to folder'),'vmMoveLabel'),move=node('select');folderOptions(move,folderOf(r));move.disabled=busy;move.onchange=()=>{const folderId=move.value;mutate(async()=>{await write('put',{...r,folderId});status.textContent=t('Ricordo spostato.','Memory moved.')})};moveLabel.append(move);rename.disabled=del.disabled=busy;const top=node('div',null,'vmCardTop'),info=node('div',null,'vmCardTitle'),options=btn('⋯',toggleOptions),panel=node('div',null,'vmCardOptions');options.className='vmOptionsToggle';options.disabled=busy;const flags=[];if(r.transcript)flags.push(t('Trascritto','Transcribed'));info.append(label,meta);if(flags.length)info.append(node('div',flags.join(' · '),'vmCardFlags'));const linkedLetters=linksOf(r);if(linkedLetters.length){const linkedInfo=node('div',null,'vmCardFlags');linkedInfo.style.cssText='overflow-wrap:anywhere;line-height:1.4';for(const k of linkedLetters){const target=getTarget(k),line=node('div','↗ '+(target?target.bookName+' · '+target.title:t('Lettera non presente su questo dispositivo','Letter not present on this device')));linkedInfo.append(line)}info.append(linkedInfo)}top.append(info,options);a.append(top);if(letterMode){const linked=linksOf(r).some(k=>linkMatches(k,letterMode));const quick=btn(linked?t('✓ Collegato a questa lettera','✓ Linked to this letter'):t('Collega a questa lettera','Link to this letter'),()=>mutate(async()=>{await setLink(r.id,letterMode,'add');status.textContent=t('Ricordo collegato.','Memory linked.');refreshEditorLinks();refreshDiaryLinks()}));quick.className='vmQuickLink';quick.disabled=busy||linked;a.append(quick)}a.append(audio,panel);list.append(a);
+function draw(){h.textContent=t('Ricordi vocali','Voice Memories');sub.textContent=t('Alcuni ricordi meritano di essere ascoltati.','Some memories are meant to be heard.');open.textContent=t('Apri ricordi vocali','Open voice memories');title.textContent=h.textContent;close.textContent='×';close.setAttribute('aria-label',t('Chiudi','Close'));imp.textContent=t('Importa audio','Import audio');notice.textContent=t('PROTOTIPO: usa solo audio di prova. Audio e collegamenti inclusi nel backup cifrato manuale. QR opzionali con link cloud personale. Drive completo richiede la nuova versione Android.','PROTOTYPE: use test recordings only. Audio and links included in manual encrypted backup. Optional QR codes use personal cloud links. Complete Drive support requires the new Android version.');testLabel.lastChild.textContent=t('Simula Premium (solo prova, nessun acquisto)','Simulate Premium (test only, no purchase)');test.disabled=busy;count.textContent=premium()?t('Premium: audio illimitati','Premium: unlimited audio'):records.length+' / '+max+' '+t('ricordi gratuiti','free voice memories');rec.disabled=busy&&!recorder;imp.disabled=busy;rec.textContent=recorder?t('Ferma registrazione','Stop recording'):t('● Registra','● Record');clearURLs();list.replaceChildren();if(!dialog.open)return;drawFolders();const visible=records.filter(r=>currentFolder==='all'||folderOf(r)===currentFolder);if(letterMode){visible.sort((a,b)=>Number(linksOf(b).some(k=>linkMatches(k,letterMode)))-Number(linksOf(a).some(k=>linkMatches(k,letterMode))));const p=node('p',t('Stai scegliendo audio per: ','Choosing audio for: ')+letterMode.title);list.append(p)}if(!visible.length)list.append(node('p',t('Nessun ricordo in questa cartella.','No memories in this folder.')));if(!visible.some(r=>r.id===expandedVoiceId))expandedVoiceId=null;for(const r of visible){const a=node('article'),label=node('strong',displayTitle(r)),meta=node('small',formatDateTime(r.created)+' · '+secondsLabel(r.duration)),audio=node('audio',null,'vmCompactAudio');audio.controls=true;audio.preload='none';const url=URL.createObjectURL(r.blob);urls.push(url);audio.src=url;const rename=btn(t('Rinomina','Rename'),async()=>{const n=prompt(t('Titolo','Title'),displayTitle(r));if(n?.trim()){try{await write('put',{...r,title:n.trim(),autoTitle:false});await load();draw()}catch(e){fail(e)}}});const download=btn(t('Esporta audio','Export audio'),()=>{const link=node('a');link.href=url;link.download=r.filename;document.body.append(link);link.click();link.remove()});const del=btn(t('Sposta nel cestino','Move to Trash'),async()=>{if(confirm(t('Spostare questo ricordo nel cestino per 30 giorni? L’operazione si sincronizzerà anche sugli altri dispositivi.','Move this memory to Trash for 30 days? This change also syncs to your other devices.'))){await mutate(async()=>{await write('delete',r.id);status.textContent=t('Ricordo nel cestino.','Memory moved to Trash.')})}});const moveLabel=node('label',t('Sposta in cartella','Move to folder'),'vmMoveLabel'),move=node('select');folderOptions(move,folderOf(r));move.disabled=busy;move.onchange=()=>{const folderId=move.value;mutate(async()=>{await write('put',{...r,folderId});status.textContent=t('Ricordo spostato.','Memory moved.')})};moveLabel.append(move);rename.disabled=del.disabled=busy;const top=node('div',null,'vmCardTop'),info=node('div',null,'vmCardTitle'),options=btn('⋯',toggleOptions),panel=node('div',null,'vmCardOptions');options.className='vmOptionsToggle';options.disabled=busy;const flags=[];if(r.transcript)flags.push(t('Trascritto','Transcribed'));info.append(label,meta);if(flags.length)info.append(node('div',flags.join(' · '),'vmCardFlags'));const linkedLetters=linksOf(r);if(linkedLetters.length){const linkedInfo=node('div',null,'vmCardFlags');linkedInfo.style.cssText='overflow-wrap:anywhere;line-height:1.4';for(const k of linkedLetters){const target=getTarget(k),line=node('div','↗ '+(target?target.bookName+' · '+target.title:t('Lettera non presente su questo dispositivo','Letter not present on this device')));linkedInfo.append(line)}info.append(linkedInfo)}top.append(info,options);a.append(top);if(letterMode){const linked=linksOf(r).some(k=>linkMatches(k,letterMode));const quick=btn(linked?t('✓ Collegato a questa lettera','✓ Linked to this letter'):t('Collega a questa lettera','Link to this letter'),()=>mutate(async()=>{await setLink(r.id,letterMode,'add');status.textContent=t('Ricordo collegato.','Memory linked.');refreshEditorLinks();refreshDiaryLinks()}));quick.className='vmQuickLink';quick.disabled=busy||linked;a.append(quick)}a.append(audio,panel);list.append(a);
  audio.addEventListener('play',()=>{for(const other of list.querySelectorAll('audio'))if(other!==audio)other.pause()});
  let built=false;const panes=new Map(),tabs=new Map();
  function switchPane(key){expandedVoicePane=key;for(const [k,p] of panes)p.hidden=k!==key;for(const [k,b] of tabs)b.setAttribute('aria-pressed',String(k===key))}
@@ -133,18 +133,15 @@ function draw(){h.textContent=t('Ricordi vocali','Voice Memories');sub.textConte
 const keyFor=(bookId,letterId)=>JSON.stringify([bookId,letterId]);
 const rawLinks=r=>Array.isArray(r.letterLinks)?r.letterLinks:[];
 // Only unlink confirmed deletions. A letter absent from an incomplete device/backup is not proof of deletion.
-function deletedLink(k,journal=db){
- if(journal.deletedBooks?.includes(k.bookId))return true;
- const tombstone=journal.deletedLetters?.[k.letterId];
- return Array.isArray(tombstone)&&tombstone.length>0&&!journal.books.some(b=>b.sid===k.bookId&&b.letters.some(l=>l.sid===k.letterId));
-}
+function permanentlyDeletedLink(k,journal=db){return window.LFTTrash.permanentLink(journal,k)}
+function deletedLink(k,journal=db){return permanentlyDeletedLink(k,journal)||window.LFTTrash.hidden(journal,'book',k.bookId)||window.LFTTrash.hidden(journal,'letter',k.letterId)}
 const linksOf=(r,journal=db)=>rawLinks(r).filter(k=>!deletedLink(k,journal));
 async function pruneDeletedLinks(){
  await dbReady;
  const tx=database.transaction('audio','readwrite'),store=tx.objectStore('audio');
  const done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error('Transaction aborted'));tx.onerror=()=>reject(tx.error)});
  let count=0;
- try{const all=await reqResult(store.getAll());for(const r of all){const remaining=linksOf(r);if(remaining.length!==rawLinks(r).length){store.put({...r,letterLinks:remaining});count++}}}catch(e){try{tx.abort()}catch{}await done.catch(()=>{});throw e}
+ try{const all=await reqResult(store.getAll());for(const r of all){const remaining=rawLinks(r).filter(k=>!permanentlyDeletedLink(k));if(remaining.length!==rawLinks(r).length){store.put({...r,letterLinks:remaining});count++}}}catch(e){try{tx.abort()}catch{}await done.catch(()=>{});throw e}
  await done;if(count){voiceChanged();await load()}return count;
 }
 const linkMatches=(a,b)=>a.bookId===b.bookId&&a.letterId===b.letterId;
@@ -165,7 +162,7 @@ async function setLink(recordId,target,action,includeTranscript=false,qrUrl=unde
  const done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error('Transaction aborted'));tx.onerror=()=>reject(tx.error)});
  try{
   const fresh=await reqResult(store.get(recordId));if(!fresh)throw Error(t('Audio non disponibile.','Recording unavailable.'));
-  const previous=linksOf(fresh).find(k=>linkMatches(k,target));let links=linksOf(fresh).filter(k=>!linkMatches(k,target));
+  const previous=linksOf(fresh).find(k=>linkMatches(k,target));let links=rawLinks(fresh).filter(k=>!permanentlyDeletedLink(k)&&!linkMatches(k,target));
   if(action!=='remove'){const next={bookId:target.bookId,letterId:target.letterId,includeTranscript:!!includeTranscript};const url=qrUrl===undefined?previous?.qrUrl:qrUrl;if(url){const clean=window.LFTVoiceQR?.clean(url);if(!clean)throw Error(t('Link cloud non valido.','Invalid cloud link.'));next.qrUrl=clean;next.qrProtected=qrProtected===undefined?!!previous?.qrProtected:!!qrProtected}links.push(next)}
   store.put(stampVoiceEdit({...fresh,letterLinks:links},fresh));
  }catch(e){try{tx.abort()}catch{}await done.catch(()=>{});throw e}
@@ -223,7 +220,7 @@ async function refreshEditorLinks(){
  const token=++editorRenderToken;clearEditorURLs();editorPanel.replaceChildren();if(document.getElementById('editor').hidden)return;
  try{
   const target=currentTarget();if(!target){editorPanel.append(node('strong',t('Ricordi vocali','Voice memories')),btn(t('+ Collega audio','+ Link audio'),chooseCurrentLetter));return}
-  await dbReady;const a=await reqResult(database.transaction('audio').objectStore('audio').getAll());if(token!==editorRenderToken||document.getElementById('editor').hidden)return;
+  await dbReady;const a=await activeAudio();if(token!==editorRenderToken||document.getElementById('editor').hidden)return;
   const linked=a.filter(r=>linksOf(r).some(k=>linkMatches(k,target)));editorPanel.append(node('strong',t('Ricordi vocali','Voice memories')+' ('+linked.length+')'),btn(t('+ Collega audio','+ Link audio'),chooseCurrentLetter));
   for(const r of linked){const card=node('article'),audio=node('audio');audio.controls=true;audio.preload='none';const url=URL.createObjectURL(r.blob);editorURLs.push(url);audio.src=url;card.append(node('strong',displayTitle(r)),node('small',formatDateTime(r.created)+' · '+secondsLabel(r.duration)),audio);
    if(r.transcript){const details=node('details');details.append(node('summary',t('Visualizza trascrizione','View transcript')),node('p',r.transcript));card.append(details)}
@@ -234,9 +231,9 @@ async function refreshEditorLinks(){
 let diaryRenderToken=0;
 async function refreshDiaryLinks(){
  const token=++diaryRenderToken,container=document.getElementById('letters');for(const n of container.querySelectorAll('.vmDiaryAudioButton'))n.remove();const b=db.books[book];if(!b)return;
- try{normalizeSync(db);await dbReady;const a=await reqResult(database.transaction('audio').objectStore('audio').getAll());if(token!==diaryRenderToken||db.books[book]!==b)return;const sections=[...container.children];b.letters.forEach((l,i)=>{const target={bookId:b.sid,letterId:l.sid,bookName:b.name,title:l.title||t('Senza titolo','Untitled'),date:l.date},count=a.filter(r=>linksOf(r).some(k=>linkMatches(k,target))).length;if(!count||!sections[i])return;const button=btn('♫ '+t('Ricordi vocali','Voice memories')+' ('+count+')',async()=>{await show(target)});button.className='vmDiaryAudioButton';button.addEventListener('click',e=>e.stopPropagation());sections[i].append(button)})}catch(e){console.warn('Voice links:',e)}
+ try{normalizeSync(db);await dbReady;const a=await activeAudio();if(token!==diaryRenderToken||db.books[book]!==b)return;const sections=[...container.children];b.letters.forEach((l,i)=>{const target={bookId:b.sid,letterId:l.sid,bookName:b.name,title:l.title||t('Senza titolo','Untitled'),date:l.date},count=a.filter(r=>linksOf(r).some(k=>linkMatches(k,target))).length;if(!count||!sections[i])return;const button=btn('♫ '+t('Ricordi vocali','Voice memories')+' ('+count+')',async()=>{await show(target)});button.className='vmDiaryAudioButton';button.addEventListener('click',e=>e.stopPropagation());sections[i].append(button)})}catch(e){console.warn('Voice links:',e)}
 }
-window.LFTVoiceLinks=Object.freeze({canExportQR:()=>premium(),pruneDeletedLinks,refreshEditor:refreshEditorLinks,refreshDiary:refreshDiaryLinks,async forLetter(bookId,letterId){await dbReady;const all=await reqResult(database.transaction('audio').objectStore('audio').getAll());return all.flatMap(r=>{const link=linksOf(r).find(k=>k.bookId===bookId&&k.letterId===letterId);return link?[{id:r.id,title:displayTitle(r),created:r.created,duration:r.duration,transcript:link.includeTranscript?r.transcript||'':'',qrProtected:!!link.qrProtected,qrUrl:(!window.AndroidPrint||isPremium())?(link.qrProtected?window.LFTVoiceQR?.protectedURL(link.qrUrl)||'':window.LFTVoiceQR?.clean(link.qrUrl)||''):'',filename:r.filename,blob:r.blob}]:[]})}});
+window.LFTVoiceLinks=Object.freeze({canExportQR:()=>premium(),pruneDeletedLinks,refreshEditor:refreshEditorLinks,refreshDiary:refreshDiaryLinks,async forLetter(bookId,letterId){await dbReady;const all=await activeAudio();return all.flatMap(r=>{const link=linksOf(r).find(k=>k.bookId===bookId&&k.letterId===letterId);return link?[{id:r.id,title:displayTitle(r),created:r.created,duration:r.duration,transcript:link.includeTranscript?r.transcript||'':'',qrProtected:!!link.qrProtected,qrUrl:(!window.AndroidPrint||isPremium())?(link.qrProtected?window.LFTVoiceQR?.protectedURL(link.qrUrl)||'':window.LFTVoiceQR?.clean(link.qrUrl)||''):'',filename:r.filename,blob:r.blob}]:[]})}});
 new MutationObserver(()=>refreshEditorLinks()).observe(document.getElementById('editor'),{attributes:true,attributeFilter:['hidden']});
 new MutationObserver(()=>refreshDiaryLinks()).observe(document.getElementById('letters'),{childList:true});
 
@@ -245,9 +242,9 @@ function bytes64(bytes){let chunks=[];for(let i=0;i<bytes.length;i+=24576)chunks
 function from64(text){if(typeof text!=='string'||text.length%4!==0||!/^[A-Za-z0-9+/]*={0,2}$/.test(text))throw Error('Invalid audio encoding');const raw=atob(text),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);return bytes}
 async function voiceSnapshot(){
  if(busy)throw Error(t('Completa prima l’operazione audio in corso.','Finish the current audio operation first.'));
- await pruneDeletedLinks();await load();if(records.some(r=>originalVoiceId(r.id)!==r.id))await restoreVoiceSnapshot({folders:[],audio:[],usedTranscripts:[]});const tx=database.transaction(['audio','folders','prefs']);const [a,f,p]=await Promise.all([reqResult(tx.objectStore('audio').getAll()),reqResult(tx.objectStore('folders').getAll()),reqResult(tx.objectStore('prefs').get('transcription'))]);
+ await pruneDeletedLinks();await load();if(allRecords.some(r=>originalVoiceId(r.id)!==r.id)||trashEvents.some(voiceTrashExpired))await restoreVoiceSnapshot({folders:[],audio:[],usedTranscripts:[],trashEvents:[]});const tx=database.transaction(['audio','folders','prefs']);const [a,f,p,trash]=await Promise.all([reqResult(tx.objectStore('audio').getAll()),reqResult(tx.objectStore('folders').getAll()),reqResult(tx.objectStore('prefs').get('transcription')),reqResult(tx.objectStore('prefs').get('voiceTrash'))]);
  const audio=[];for(const entry of a){const {blob,...meta}=entry;if(!(blob instanceof Blob)||!blob.size)throw Error('Invalid stored audio');audio.push({...meta,mime:blob.type,base64:bytes64(new Uint8Array(await blob.arrayBuffer()))})}
- return {version:1,folders:f.sort((a,b)=>a.id.localeCompare(b.id)),audio:audio.sort((a,b)=>a.id.localeCompare(b.id)),usedTranscripts:[...new Set(p?.ids||[])].sort()};
+ return {version:1,folders:f.sort((a,b)=>a.id.localeCompare(b.id)),audio:audio.sort((a,b)=>a.id.localeCompare(b.id)),usedTranscripts:[...new Set(p?.ids||[])].sort(),trashEvents:mergeVoiceTrash(trash?.events,[])};
 }
 function validId(x){return typeof x==='string'&&x.length>0&&x.length<=512}
 function validateVoiceSnapshot(x){
@@ -255,11 +252,53 @@ function validateVoiceSnapshot(x){
  const folderIds=new Set(),audioIds=new Set();
  const f=x.folders.map(a=>{if(!a||!validId(a.id)||typeof a.name!=='string'||!a.name.trim()||folderIds.has(a.id)||a.id==='all')throw Error('Invalid voice folder');folderIds.add(a.id);return {id:a.id,name:a.name}});
  const a=x.audio.map(a=>{if(!a||!validId(a.id)||audioIds.has(a.id)||typeof a.title!=='string'||typeof a.filename!=='string'||!Number.isFinite(a.created)||!Number.isFinite(a.duration)||a.duration<0||typeof a.mime!=='string'||(a.folderId!==undefined&&typeof a.folderId!=='string'))throw Error('Invalid voice recording');audioIds.add(a.id);for(const field of ['transcript','previousTranscript','transcriptModel','previousTranscriptModel'])if(a[field]!==undefined&&typeof a[field]!=='string')throw Error('Invalid transcript metadata');if(a.letterLinks!==undefined&&(!Array.isArray(a.letterLinks)||!a.letterLinks.every(k=>k&&validId(k.bookId)&&validId(k.letterId)&&typeof k.includeTranscript==='boolean'&&(k.qrProtected===undefined||typeof k.qrProtected==='boolean')&&(k.qrUrl===undefined||(typeof k.qrUrl==='string'&&!!window.LFTVoiceQR?.clean(k.qrUrl))))))throw Error('Invalid letter links');const {base64,mime, ...meta}=a;const bytes=from64(base64);if(!bytes.length)throw Error('Empty voice recording');return {...meta,folderId:folderIds.has(a.folderId)?a.folderId:'',blob:new Blob([bytes],{type:mime})}});
- return {folders:f,audio:a,usedTranscripts:x.usedTranscripts};
+ return {folders:f,audio:a,usedTranscripts:x.usedTranscripts,trashEvents:validateVoiceTrash(x.trashEvents)};
 }
 async function digest(blob){const hash=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());return Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')}
 // An import-suffix ID is a legacy conflict copy, not a new recording.
 const originalVoiceId=id=>{let root=id,prior;do{prior=root;root=root.replace(/-import-[a-f0-9]{24}(?:-\d+)?$/i,'')}while(root!==prior);return root||id};
+const voiceTrashKey=(id,hash)=>JSON.stringify([id,hash]);
+function validateVoiceTrash(events){
+ if(events===undefined)return [];
+ if(!Array.isArray(events))throw Error('Invalid voice trash metadata');
+ return events.map(e=>{
+  if(!e||!validId(e.id)||typeof e.hash!=='string'||!/^[a-f0-9]{64}$/.test(e.hash)||!Number.isSafeInteger(e.at)||e.at<1||!['trash','active'].includes(e.state))throw Error('Invalid voice trash event');
+  return {id:e.id,hash:e.hash,at:e.at,state:e.state};
+ });
+}
+function mergeVoiceTrash(a,b){
+ const map=new Map();for(const e of [...validateVoiceTrash(a),...validateVoiceTrash(b)]){const k=voiceTrashKey(e.id,e.hash),old=map.get(k);if(!old||e.at>old.at||e.at===old.at&&e.state==='trash')map.set(k,e)}
+ return [...map.values()].sort((a,b)=>voiceTrashKey(a.id,a.hash).localeCompare(voiceTrashKey(b.id,b.hash)));
+}
+const voiceTrashExpired=(e,now=Date.now())=>e.state==='trash'&&now>=e.at+window.LFTTrash.RETENTION;
+async function voiceLife(a,events){
+ const root=originalVoiceId(a.id),matches=events.filter(e=>e.id===root);
+ if(!matches.length)return null;
+ const hash=await digest(a.blob);return matches.find(e=>e.hash===hash)||null;
+}
+async function filterActiveAudio(audio,events){const out=[];for(const a of audio){const e=await voiceLife(a,events);if(e?.state!=='trash')out.push(a)}return out}
+async function activeAudio(){await dbReady;const tx=database.transaction(['audio','prefs']);const [audio,trash]=await Promise.all([reqResult(tx.objectStore('audio').getAll()),reqResult(tx.objectStore('prefs').get('voiceTrash'))]);return filterActiveAudio(audio,mergeVoiceTrash(trash?.events,[]))}
+async function changeVoiceTrash(recordId,state,expectedHash){
+ await load();const r=allRecords.find(a=>a.id===recordId);
+ if(!r)throw Error(t('Ricordo non disponibile.','Memory unavailable.'));
+ const id=originalVoiceId(r.id),hash=await digest(r.blob);
+ if(expectedHash&&expectedHash!==hash)throw Error('Recording changed');
+ const tx=database.transaction(['audio','prefs'],'readwrite'),prefs=tx.objectStore('prefs');
+ const done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error('Transaction aborted'));tx.onerror=()=>reject(tx.error)});
+ try{
+  const saved=await reqResult(prefs.get('voiceTrash')),events=mergeVoiceTrash(saved?.events,[]),prior=events.find(e=>e.id===id&&e.hash===hash);
+  if(state==='active'&&(!prior||prior.state!=='trash'||voiceTrashExpired(prior)))throw Error(t('Ricordo non più recuperabile dal cestino.','Memory is no longer recoverable from Trash.'));
+  const at=Math.max(Date.now(),(prior?.at||0)+1);
+  prefs.put({id:'voiceTrash',events:mergeVoiceTrash(events,[{id,hash,state,at}])});
+ }catch(e){try{tx.abort()}catch{}await done.catch(()=>{});throw e}
+ await done;voiceChanged();await load();refreshEditorLinks();refreshDiaryLinks();
+}
+async function listVoiceTrash(){
+ await load();
+ if(trashEvents.some(e=>voiceTrashExpired(e))){await restoreVoiceSnapshot({folders:[],audio:[],usedTranscripts:[],trashEvents:[]});await load()}
+ const result=[],seen=new Set();for(const a of allRecords){const e=await voiceLife(a,trashEvents);if(e?.state!=='trash'||voiceTrashExpired(e))continue;const k=voiceTrashKey(e.id,e.hash);if(seen.has(k))continue;seen.add(k);result.push({id:a.id,hash:e.hash,title:displayTitle(a),at:e.at})}return result;
+}
+window.LFTVoiceTrash=Object.freeze({list:listVoiceTrash,restore:(id,hash)=>changeVoiceTrash(id,'active',hash)});
 const groupsOfFields={title:['title','autoTitle'],folder:['folderId'],transcript:['transcript','autoTranscribed','transcriptModel','previousTranscript','previousTranscriptModel']};
 const valueOf=(a,fields)=>JSON.stringify(fields.map(k=>a[k]??null));
 const stamp=(a,k)=>Number.isSafeInteger(a.syncFields?.[k])&&a.syncFields[k]>=0?a.syncFields[k]:0;
@@ -295,7 +334,7 @@ function mergeSameVoice(items,id,journal){
   if(!old||at>old.at||at===old.at&&(Number(removed)>Number(old.removed)||removed===old.removed&&cmp(JSON.stringify(link||null),JSON.stringify(old.link||null))>0))versions.set(key,v);
  }
  for(const a of ordered){
-  const links=new Map(linksOf(a,journal).map(k=>[linkKey(k),k]));
+  const links=new Map(rawLinks(a).filter(k=>!permanentlyDeletedLink(k,journal)).map(k=>[linkKey(k),k]));
   for(const [key,link] of links)consider(key,link,0,false);
   for(const clock of safeLinkClock(a)){
    if(clock.removed||links.has(clock.key))consider(clock.key,links.get(clock.key),clock.at,clock.removed);
@@ -304,7 +343,7 @@ function mergeSameVoice(items,id,journal){
  out.letterLinks=[];
  for(const [key,v] of [...versions].sort((a,b)=>cmp(a[0],b[0]))){
   if(v.at)linkClocks.set(key,{key,at:v.at,removed:v.removed});
-  if(!v.removed&&v.link&&!deletedLink(v.link,journal))out.letterLinks.push(v.link);
+  if(!v.removed&&v.link&&!permanentlyDeletedLink(v.link,journal))out.letterLinks.push(v.link);
  }
  if(linkClocks.size)out.syncLinkChanges=[...linkClocks.values()];else delete out.syncLinkChanges;
  const history=new Set();
@@ -341,9 +380,12 @@ async function restoreVoiceSnapshot(prepared,comparisonJournal=db){
    folderMap.set(f.id,id);
    if(!existingFolders.has(id)){const value={...f,id};existingFolders.set(id,value);addFolders.push(value)}
   }
-  const existingAudio=new Map(records.map(a=>[a.id,a]));
+  const existingAudio=new Map(allRecords.map(a=>[a.id,a]));
+  const mergedTrash=mergeVoiceTrash(trashEvents,prepared.trashEvents);
+  const trashChanged=JSON.stringify(mergedTrash)!==JSON.stringify(trashEvents);
   const incomingAudio=prepared.audio.map(a=>({...a,folderId:folderMap.get(a.folderId)||''}));
-  const {result:merged,aliases}=await combineVoiceRecords(records,incomingAudio,comparisonJournal);
+  const {result:merged,aliases}=await combineVoiceRecords(allRecords,incomingAudio,comparisonJournal);
+  for(const [id,a] of merged){const life=await voiceLife(a,mergedTrash);if(life&&voiceTrashExpired(life))merged.delete(id)}
   const removeIds=[...existingAudio.keys()].filter(id=>!merged.has(id));
   const updates=[];let addedAudio=0;
   for(const [id,a] of merged){const old=existingAudio.get(id);if(!old){addedAudio++;updates.push(a)}else if(stableMeta(old)!==stableMeta(a)||old.blob.type!==a.blob.type||old.blob.size!==a.blob.size||await digest(old.blob)!==await digest(a.blob))updates.push(a)}
@@ -351,8 +393,8 @@ async function restoreVoiceSnapshot(prepared,comparisonJournal=db){
   const usageChanged=JSON.stringify(ids)!==JSON.stringify([...new Set(usedTranscripts)].sort());
   const tx=database.transaction(['audio','folders','prefs'],'readwrite');
   const done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error('Transaction aborted'));tx.onerror=()=>reject(tx.error)});
-  try{for(const f of addFolders)tx.objectStore('folders').add(f);for(const id of removeIds)tx.objectStore('audio').delete(id);for(const a of updates)tx.objectStore('audio').put(a);tx.objectStore('prefs').put({id:'transcription',ids})}catch(e){tx.abort();await done.catch(()=>{});throw e}
-  await done;const changed=updates.length>0||removeIds.length>0||addFolders.length>0||usageChanged;if(changed)voiceChanged();return {audio:prepared.audio.length,addedAudio,addedFolders:addFolders.length,mergedDuplicates:removeIds.length,changed};
+  try{for(const f of addFolders)tx.objectStore('folders').add(f);for(const id of removeIds)tx.objectStore('audio').delete(id);for(const a of updates)tx.objectStore('audio').put(a);tx.objectStore('prefs').put({id:'transcription',ids});tx.objectStore('prefs').put({id:'voiceTrash',events:mergedTrash})}catch(e){tx.abort();await done.catch(()=>{});throw e}
+  await done;const changed=updates.length>0||removeIds.length>0||addFolders.length>0||usageChanged||trashChanged;if(changed)voiceChanged();return {audio:prepared.audio.length,addedAudio,addedFolders:addFolders.length,mergedDuplicates:removeIds.length,changed};
  }finally{busy=false}
 }
 window.LFTVoiceBackup=Object.freeze({snapshot:voiceSnapshot,validate:validateVoiceSnapshot,restore:restoreVoiceSnapshot,revision:()=>voiceRevision,isBusy:()=>busy||dialog.open||!!sharedDialog?.open});
