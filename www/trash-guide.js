@@ -34,8 +34,8 @@ function mergeData(a,b,kind){
 function mergeEvents(a,b){
  const m=new Map();for(const e of [...validEvents(a),...validEvents(b)]){
   const k=key(e.kind,e.id),old=m.get(k);
-  if(!old||e.at>old.at||(e.at===old.at&&e.state==='trash'&&old.state!=='trash'))m.set(k,clone(e));
-  else if(old.at===e.at&&old.state===e.state&&e.state==='trash'){const data=mergeData(old.data,e.data,e.kind);if(data!==undefined)old.data=data}
+  if(!old||e.at>old.at||(e.at===old.at&&e.state==='trash'&&old.state!=='trash')){const next=clone(e);if(old?.state==='trash'&&e.state==='trash'){const data=mergeData(old.data,e.data,e.kind);if(data!==undefined)next.data=data}m.set(k,next)}
+  else if(old.state==='trash'&&e.state==='trash'){const data=mergeData(old.data,e.data,e.kind);if(data!==undefined)old.data=data}
  }
  return [...m.values()].sort((a,b)=>cmp(key(a.kind,a.id),key(b.kind,b.id)));
 }
@@ -70,19 +70,21 @@ function removeLetter(d,b,l,now=Date.now()){const all=b.letters.filter(x=>x.sid=
 function restore(d,kind,id,now=Date.now()){
  const e=eventFor(d,kind,id);if(!e||e.state!=='trash'||expired(e,now)||!e.data)throw Error('Trash entry no longer available');
  if(kind==='book'){const i=d.books.findIndex(b=>b.sid===id);if(i<0)d.books.push(clone(e.data));else d.books[i]=mergeBooks(d.books[i],e.data)}
- else{const b=d.books.find(b=>b.sid===e.bookId);if(!b)throw Error('Restore the original diary first');b.letters=mergeLetters(b.letters,clone(e.data))}
+ else{const b=d.books.find(b=>b.sid===e.bookId);if(!b)throw Error(en?'Restore the original diary first.':'Ripristina prima il diario originale.');b.letters=mergeLetters(b.letters,clone(e.data))}
  change(d,kind,id,e.bookId,'active',undefined,now);return project(d,now);
 }
 function permanentLink(d,k,now=Date.now()){
  const bookEvent=eventFor(d,'book',k.bookId),letterEvent=eventFor(d,'letter',k.letterId);
  if((bookEvent&&expired(bookEvent,now))||(letterEvent&&expired(letterEvent,now)))return true;
  if(d.deletedBooks?.includes(k.bookId))return true;
+ if(bookEvent?.state==='trash'||letterEvent?.state==='trash')return false;
  const old=d.deletedLetters?.[k.letterId];
  return Array.isArray(old)&&old.length>0&&!d.books.some(b=>b.sid===k.bookId&&b.letters.some(l=>l.sid===k.letterId));
 }
 const it=[
  ['Inizia da un diario','Tocca Nuovo diario, scegli titolo, dedica, copertina e colore. Apri il diario e crea una lettera. Tieni premuto un diario o una lettera per spostarlo nel cestino.'],
  ['Scrivi e personalizza','Usa Penna per scrivere a mano, Gomma per cancellare e Testo per digitare. Seleziona un tratto o trascina per selezionare un gruppo; puoi anche selezionare tutta la scrittura a mano. Tocca un blocco digitato con Seleziona per spostarlo o modificarne il colore. Aggiungi pagine, cambia carta, inserisci foto e trascinale; usa due dita per ridimensionarle o ruotarle.'],
+ ['Salvataggio e protezione','Le modifiche vengono salvate automaticamente: attendi la conferma Salvato prima di uscire. In Impostazioni → Protezione puoi usare il blocco schermo sicuro del dispositivo su Android. Conserva comunque un backup separato.'],
  ['Dettatura e trascrizione','Dettatura trasforma la voce in testo nella lettera (il servizio di riconoscimento del dispositivo può usare Internet). Ricordi vocali → Trascrizione usa Whisper sul dispositivo; Base è più leggero, Small è più preciso ma richiede più memoria. Il primo utilizzo scarica il modello. Rivedi sempre il testo.'],
  ['Ricordi vocali','Registra o importa un audio, anche condividendolo da WhatsApp su Android. Crea cartelle, rinomina e sposta i ricordi. Nella scheda Lettere scegli il diario e la lettera da collegare; lo stesso audio può appartenere a più lettere. Scollegare non cancella la registrazione.'],
  ['PDF, QR e ZIP','Nel diario scegli PDF del diario. Con Premium e Google Drive collegato puoi aggiungere QR agli audio collegati, con o senza password. Un QR senza password è accessibile a chiunque abbia il link; la copia protetta richiede la password. Conserva gli originali: un QR dipende dal file cloud e dal servizio. Lo ZIP contiene il PDF e gli audio originali, non è cifrato.'],
@@ -94,6 +96,7 @@ const it=[
 const eng=[
  ['Start a diary','Tap New diary, choose a title, dedication, cover and color. Open it and create a letter. Long-press a diary or letter to move it to Trash.'],
  ['Write and personalize','Use Pen to write, Eraser to erase and Text to type. Select a stroke, drag to select a group, or select all handwriting. Tap a typed block with Select to move it or change its color. Add pages, change paper, insert and drag photos; pinch to resize or rotate.'],
+ ['Saving and protection','Changes save automatically: check for Saved before leaving. In Settings → Device lock you can use your secure Android screen lock. Keep a separate backup as well.'],
  ['Dictation and transcription','Dictation converts speech to letter text (your device’s speech service may use the Internet). Voice memories → Transcription runs Whisper on your device. Base is lighter; Small is more accurate but uses more memory. First use downloads the model. Always review the text.'],
  ['Voice memories','Record or import audio, including sharing from WhatsApp on Android. Create folders, rename and move recordings. In Letters, choose a diary and letter to link; one recording can belong to several letters. Unlinking does not delete the recording.'],
  ['PDF, QR and ZIP','Choose Diary PDF. With Premium and Google Drive connected, add QR codes to linked audio, with or without a password. Anyone with an unprotected link can listen. Protected copies require a password. Keep originals: QR codes depend on the cloud file and service. ZIP includes the PDF and original audio and is not encrypted.'],
@@ -103,12 +106,12 @@ const eng=[
  ['Free and Premium','Free: up to 5 diaries, 10 letters per diary, 5 recordings of 2 minutes and 2 recordings for transcription. Premium removes these plan limits and enables QR and ZIP export; device and file limits still apply. Simulate Premium is for this test build only.']
 ];
 const t=(a,b)=>en?b:a;
-let modal=null,trashOpen=false;
+let modal=null,trashOpen=false,trashWorking=false;
 function el(tag,txt){const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;return n}
 function showModal(title){
  if(modal?.open)return null;
  modal=el('dialog');modal.style.cssText='max-width:min(94vw,540px);width:100%;max-height:85dvh;overflow:auto;background:#fffcf6;color:#414b40;border:1px solid #c9c8b9;border-radius:16px;padding:18px;box-sizing:border-box';
- const head=el('div');head.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:0;background:#fffcf6;z-index:2';const h=el('h2',title),close=el('button',t('Chiudi','Close'));close.type='button';close.onclick=()=>modal.close();head.append(h,close);const body=el('div');modal.append(head,body);document.body.append(modal);modal.addEventListener('close',()=>{trashOpen=false;modal.remove();modal=null},{once:true});modal.showModal();return body;
+ const head=el('div');head.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:0;background:#fffcf6;z-index:2';const h=el('h2',title),close=el('button',t('Chiudi','Close'));close.type='button';close.onclick=()=>{if(!trashWorking)modal.close()};modal.addEventListener('cancel',e=>{if(trashWorking)e.preventDefault()});head.append(h,close);const body=el('div');modal.append(head,body);document.body.append(modal);modal.addEventListener('close',()=>{trashOpen=false;modal.remove();modal=null},{once:true});modal.showModal();return body;
 }
 function guide(){const body=showModal(t('Guida all’utilizzo','User guide'));if(!body)return;body.append(el('p',t('Un piccolo aiuto per custodire i tuoi ricordi.','A little help keeping your memories safe.')));for(const [title,copy] of en?eng:it){const d=el('details'),s=el('summary',title),p=el('p',copy);d.style.cssText='border-top:1px solid #d5d9ce;padding:12px 0';s.style.cssText='font-weight:600;cursor:pointer';p.style.lineHeight='1.55';d.append(s,p);body.append(d)}}
 async function showTrash(){
@@ -123,7 +126,7 @@ async function showTrash(){
   const entries=db.trashEvents.filter(e=>e.state==='trash'&&!expired(e)&&e.data);
   const audio=await window.LFTVoiceTrash.list();
   if(!entries.length&&!audio.length){body.append(el('p',t('Il cestino è vuoto.','Trash is empty.')));return}
-  function row(title,description,fn){const box=el('section');box.style.cssText='border-top:1px solid #d5d9ce;padding:12px 0';const h=el('strong',title),p=el('p',description),b=el('button',t('Ripristina','Restore'));b.type='button';b.onclick=async()=>{b.disabled=true;try{await fn();await renderTrash()}catch(e){alert(e.message||String(e));b.disabled=false}};box.append(h,p,b);body.append(box)}
+  function row(title,description,fn){const box=el('section');box.style.cssText='border-top:1px solid #d5d9ce;padding:12px 0';const h=el('strong',title),p=el('p',description),b=el('button',t('Ripristina','Restore'));b.type='button';b.onclick=async()=>{if(trashWorking)return;trashWorking=true;b.disabled=true;try{await fn();await renderTrash()}catch(e){alert(e.message||String(e));b.disabled=false}finally{trashWorking=false}};box.append(h,p,b);body.append(box)}
   const remaining=at=>Math.max(1,Math.ceil((at+RETENTION-Date.now())/DAY));
   for(const e of entries){const name=e.kind==='book'?e.data.name:e.data[0]?.title||t('Senza titolo','Untitled');row((e.kind==='book'?t('Diario · ','Diary · '):t('Lettera · ','Letter · '))+name,t('Giorni rimanenti: ','Days remaining: ')+remaining(e.at),async()=>{const old=clone(db);try{restore(db,e.kind,e.id);if(!await persist())throw Error('Local save failed')}catch(err){db=old;throw err}book=Math.max(0,Math.min(book,db.books.length-1));render();window.LFTVoiceLinks?.refreshDiary()})}
   for(const a of audio)row(t('Audio · ','Audio · ')+a.title,t('Giorni rimanenti: ','Days remaining: ')+remaining(a.at),()=>window.LFTVoiceTrash.restore(a.id,a.hash));
@@ -131,5 +134,5 @@ async function showTrash(){
  try{await renderTrash()}catch(e){body.append(el('p',e.message||String(e)))}
 }
 function init(){document.getElementById('guide').onclick=guide;document.getElementById('trashOpen').onclick=showTrash}
-window.LFTTrash=Object.freeze({RETENTION,validEvents,normalize,mergeEvents,project,removeBook,removeLetter,restore,hidden,permanentLink,eventFor,expired,init,active:()=>trashOpen,back:()=>{if(!modal?.open)return false;modal.close();return true}});
+window.LFTTrash=Object.freeze({RETENTION,validEvents,normalize,mergeEvents,project,removeBook,removeLetter,restore,hidden,permanentLink,eventFor,expired,init,active:()=>trashOpen||trashWorking,back:()=>{if(!modal?.open)return false;if(!trashWorking)modal.close();return true}});
 })();
