@@ -82,7 +82,7 @@ function permanentLink(d,k,now=Date.now()){
  return Array.isArray(old)&&old.length>0&&!d.books.some(b=>b.sid===k.bookId&&b.letters.some(l=>l.sid===k.letterId));
 }
 const it=[
- ['Inizia da un diario','Tocca Nuovo diario, scegli titolo, dedica, copertina e colore. Apri il diario e crea una lettera. Tieni premuto un diario o una lettera per spostarlo nel cestino.'],
+ ['Inizia da un diario','Tocca Nuovo diario, scegli titolo, dedica, copertina e colore. Apri il diario e crea una lettera. Tocca la copertina o il pulsante Modifica copertina per cambiarla. Tieni premuto un diario o una lettera per spostarlo nel cestino.'],
  ['Scrivi e personalizza','Usa Penna per scrivere a mano, Gomma per cancellare e Testo per digitare. Seleziona un tratto o trascina per selezionare un gruppo; puoi anche selezionare tutta la scrittura a mano. Tocca un blocco digitato con Seleziona per spostarlo o modificarne il colore. Aggiungi pagine, cambia carta, inserisci foto e trascinale; usa due dita per ridimensionarle o ruotarle.'],
  ['Salvataggio e protezione','Le modifiche vengono salvate automaticamente: attendi la conferma Salvato prima di uscire. In Impostazioni → Protezione puoi usare il blocco schermo sicuro del dispositivo su Android. Conserva comunque un backup separato.'],
  ['Dettatura e trascrizione','Dettatura trasforma la voce in testo nella lettera (il servizio di riconoscimento del dispositivo può usare Internet). Ricordi vocali → Trascrizione usa Whisper sul dispositivo; Base è più leggero, Small è più preciso ma richiede più memoria. Il primo utilizzo scarica il modello. Rivedi sempre il testo.'],
@@ -94,7 +94,7 @@ const it=[
  ['Gratis e Premium','Gratis: fino a 5 diari, 10 lettere per diario, 5 audio da 2 minuti e 2 audio da trascrivere. Premium: rimuove questi limiti e abilita le esportazioni QR e ZIP; restano i limiti tecnici del dispositivo e dei file. La simulazione Premium è solo per questa versione di prova.']
 ];
 const eng=[
- ['Start a diary','Tap New diary, choose a title, dedication, cover and color. Open it and create a letter. Long-press a diary or letter to move it to Trash.'],
+ ['Start a diary','Tap New diary, choose a title, dedication, cover and color. Open it and create a letter. Tap the cover or the Edit cover button to change it. Long-press a diary or letter to move it to Trash.'],
  ['Write and personalize','Use Pen to write, Eraser to erase and Text to type. Select a stroke, drag to select a group, or select all handwriting. Tap a typed block with Select to move it or change its color. Add pages, change paper, insert and drag photos; pinch to resize or rotate.'],
  ['Saving and protection','Changes save automatically: check for Saved before leaving. In Settings → Device lock you can use your secure Android screen lock. Keep a separate backup as well.'],
  ['Dictation and transcription','Dictation converts speech to letter text (your device’s speech service may use the Internet). Voice memories → Transcription runs Whisper on your device. Base is lighter; Small is more accurate but uses more memory. First use downloads the model. Always review the text.'],
