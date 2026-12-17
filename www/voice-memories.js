@@ -53,7 +53,7 @@ test.type='checkbox';test.onchange=()=>{testPremium=test.checked;draw()};testLab
 const header=node('div',null,'vmHeader');header.append(title,close);actions.append(rec,imp);dialog.append(header,notice,testLabel,count,folderChooser,actions,file,status,listTitle,bulkBar,list);document.body.append(dialog);
 const dbReady=new Promise((resolve,reject)=>{const req=indexedDB.open('lft-voice-test',3);req.onupgradeneeded=()=>{const d=req.result;if(!d.objectStoreNames.contains('audio'))d.createObjectStore('audio',{keyPath:'id'});if(!d.objectStoreNames.contains('folders'))d.createObjectStore('folders',{keyPath:'id'});if(!d.objectStoreNames.contains('prefs'))d.createObjectStore('prefs',{keyPath:'id'})};req.onsuccess=()=>{database=req.result;resolve()};req.onerror=()=>reject(req.error)});
 function reqResult(req){return new Promise((resolve,reject)=>{req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
-async function load(){await dbReady;const tx=database.transaction(['audio','folders','prefs']);let usage,trash;[allRecords,allFolders,usage,trash]=await Promise.all([reqResult(tx.objectStore('audio').getAll()),reqResult(tx.objectStore('folders').getAll()),reqResult(tx.objectStore('prefs').get('voiceTrash'))]);trashEvents=mergeVoiceTrash(trash?.events,[]);folders=allFolders.filter(f=>!f.deleted);records=await filterActiveAudio(allRecords,trashEvents);usedTranscripts=usage?.ids||[];records.sort((a,b)=>b.created-a.created);folders.sort((a,b)=>a.name.localeCompare(b.name));if(currentFolder!=='all'&&currentFolder!==''&&!folders.some(f=>f.id===currentFolder))currentFolder=''}
+async function load(){await dbReady;const tx=database.transaction(['audio','folders','prefs']);let usage,trash;[allRecords,allFolders,usage,trash]=await Promise.all([reqResult(tx.objectStore('audio').getAll()),reqResult(tx.objectStore('folders').getAll()),reqResult(tx.objectStore('prefs').get('transcription')),reqResult(tx.objectStore('prefs').get('voiceTrash'))]);trashEvents=mergeVoiceTrash(trash?.events,[]);folders=allFolders.filter(f=>!f.deleted);records=await filterActiveAudio(allRecords,trashEvents);usedTranscripts=usage?.ids||[];records.sort((a,b)=>b.created-a.created);folders.sort((a,b)=>a.name.localeCompare(b.name));if(currentFolder!=='all'&&currentFolder!==''&&!folders.some(f=>f.id===currentFolder))currentFolder=''}
 function folderOf(r){return folders.some(f=>f.id===r.folderId)?r.folderId:''}
 function uid(){return crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2)}
 async function folderWrite(action,value){await dbReady;const tx=database.transaction('folders','readwrite');const done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error('Transaction aborted'));tx.onerror=()=>reject(tx.error)});const store=tx.objectStore('folders');if(action==='put'){const prior=await reqResult(store.get(value.id));value={...value,updatedAt:Math.max(Date.now(),folderStamp(prior)+1),deleted:false}}store[action](value);await done;voiceChanged()}
@@ -332,12 +332,17 @@ async function changeVoiceTrash(recordId,state,expectedHash){
  const id=originalVoiceId(r.id),hash=await digest(r.blob);
  if(expectedHash&&expectedHash!==hash)throw Error('Recording changed');
  await commitVoiceTrash(id,hash,state);
- voiceChanged();await load();refreshEditorLinks();refreshDiaryLinks();
+ voiceChanged();await load();
+ const verified=trashEvents.find(e=>e.id===id&&e.hash===hash);
+ if(verified?.state!==state||records.some(a=>a.id===recordId)!==(state==='active'))throw Error(t('Stato del cestino non confermato.','Trash state could not be verified.'));
+ refreshEditorLinks();refreshDiaryLinks();
 }
 async function changeVoiceTrashBatch(ids){
  await load();const active=new Map(records.map(a=>[a.id,a])),targets=[];
  for(const id of new Set(ids)){const r=active.get(id);if(!r)throw Error(t('Un audio selezionato non è più disponibile.','A selected recording is no longer available.'));targets.push({id:originalVoiceId(r.id),hash:await digest(r.blob),state:'trash'})}
- if(!targets.length)return;await commitVoiceTrashEvents(targets);voiceChanged();await load();refreshEditorLinks();refreshDiaryLinks();
+ if(!targets.length)return;await commitVoiceTrashEvents(targets);voiceChanged();await load();
+ if(targets.some(({id,hash})=>!trashEvents.some(e=>e.id===id&&e.hash===hash&&e.state==='trash'))||ids.some(id=>records.some(a=>a.id===id)))throw Error(t('Non tutti gli audio risultano nel cestino.','Not all recordings are confirmed in Trash.'));
+ refreshEditorLinks();refreshDiaryLinks();
 }
 function commitVoiceTrash(id,hash,state){return commitVoiceTrashEvents([{id,hash,state}])}
 function commitVoiceTrashEvents(targets){
