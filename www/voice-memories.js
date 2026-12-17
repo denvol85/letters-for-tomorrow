@@ -192,6 +192,7 @@ async function setLink(recordId,target,action,includeTranscript=false,qrUrl=unde
  if(action!=='remove'){
   if(!getTarget(target))throw Error(t('Lettera non più disponibile.','Letter no longer available.'));
   if(!await persist())throw Error(t('Salvataggio della lettera non riuscito.','Could not save letter.'));
+  if(!(await activeAudio()).some(r=>r.id===recordId))throw Error(t('Questo audio non è attivo. Se è nel cestino, ripristinalo prima di collegarlo.','This recording is not active. If it is in Trash, restore it before linking.'));
  }
  await dbReady;
  const tx=database.transaction('audio','readwrite'),store=tx.objectStore('audio');
@@ -203,6 +204,10 @@ async function setLink(recordId,target,action,includeTranscript=false,qrUrl=unde
   store.put(stampVoiceEdit({...fresh,letterLinks:links},fresh));
  }catch(e){try{tx.abort()}catch{}await done.catch(()=>{});throw e}
  await done;voiceChanged();
+ if(action!=='remove'){
+  const saved=(await activeAudio()).find(r=>r.id===recordId);
+  if(!saved||!linksOf(saved).some(k=>linkMatches(k,target)))throw Error(t('Collegamento non visibile nella lettera. Verifica che il ricordo sia attivo.','Link not visible in the letter. Check that the recording is active.'));
+ }
 }
 function targetText(k){const a=getTarget(k);return a?a.bookName+' · '+a.title+' · '+a.date:t('Lettera non presente su questo dispositivo','Letter not present on this device')}
 function qrPanel(r,k){
