@@ -120,8 +120,27 @@ public class MainActivity extends BridgeActivity {
   String boundary="lft_"+java.util.UUID.randomUUID();String name=(sync?"Sync_complete_":"Backup_complete_")+device+"_"+System.currentTimeMillis()+".json";
   String meta=new org.json.JSONObject().put("name",name).put("parents",new org.json.JSONArray().put(folder)).put("appProperties",new org.json.JSONObject().put(tag,"1").put("device",device)).toString();
   String body="--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+meta+"\r\n--"+boundary+"\r\nContent-Type: application/json\r\n\r\n"+payload+"\r\n--"+boundary+"--\r\n";
-  driveRequest("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id","POST",body,"multipart/related; boundary="+boundary);
-  // No automatic deletion of complete backups during this preview.
+  String uploaded=driveRequest("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id","POST",body,"multipart/related; boundary="+boundary);
+  // Retain only recent complete sync snapshots for the uploading device.
+  // Never prune complete backups, legacy sync, PDF or QR exports here.
+  if(sync){try{pruneCompleteSync(device,new org.json.JSONObject(uploaded).getString("id"));}catch(Exception cleanup){android.util.Log.w("LettersDrive","Sync retention failed",cleanup);}}
+ }
+ private void pruneCompleteSync(String device,String uploadedId)throws Exception{
+  if(uploadedId==null||uploadedId.isEmpty())return;
+  org.json.JSONArray files=completeList("lftCompleteSync",device);
+  // Drive listing must confirm this successful upload before any cleanup.
+  // Protect the most recent five copies of this device, including this upload.
+  java.util.LinkedHashSet<String> ids=new java.util.LinkedHashSet<>();
+  for(int i=0;i<files.length();i++){
+   org.json.JSONObject f=files.getJSONObject(i),props=f.optJSONObject("appProperties");
+   if(props==null||!"1".equals(props.optString("lftCompleteSync"))||!device.equals(props.optString("device")))return;
+   String id=f.optString("id");if(id.isEmpty())return;ids.add(id);
+  }
+  java.util.ArrayList<String> ordered=new java.util.ArrayList<>(ids);
+  int uploadedPosition=ordered.indexOf(uploadedId);
+  if(uploadedPosition<0||uploadedPosition>=5)return;
+  String base="https://www.googleapis.com/drive/v3/files/";
+  for(int i=5;i<ordered.size();i++)driveRequest(base+ordered.get(i),"PATCH","{\"trashed\":true}","application/json");
  }
  private void completeEvent(String type,String value){
   runOnUiThread(()->{
