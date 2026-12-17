@@ -33,17 +33,21 @@ async function compatibleWebm(blob,duration){
   return new Blob(parts,{type:'audio/wav'});
  }finally{await ctx.close().catch(()=>{})}
 }
-async function upload(r,protect,password){
+async function upload(r,protect,password,recover=false){
  if(r.blob.size>max)throw Error(t('Audio superiore a 64 MB.','Audio exceeds 64 MB.'));
  const audioMime=audioType(r);if(!audioMime)throw Error(t('Formato audio non riconosciuto.','Unsupported audio format.'));
  const convert=!protect&&audioMime==='audio/webm';
  const shared=convert?await compatibleWebm(r.blob,r.duration):r.blob;
  const mime=protect?'application/octet-stream':convert?'audio/wav':audioMime;
- const blob=protect?await window.LFTVoiceLock.encrypt(new Blob([r.blob],{type:audioMime}),password):shared;
+ const code=protect&&recover?window.LFTVoiceLock.recoveryCode().replace(/-/g,''):'';
+ const blob=protect?await window.LFTVoiceLock.encrypt(new Blob([r.blob],{type:audioMime}),password,code):shared;
  const id=crypto.randomUUID(),bridge=window.AndroidDrive;
  const ext=protect?'lftaudio':convert?'wav':(types[extension(r)]?extension(r):Object.keys(types).find(k=>types[k]===mime)||'audio');
  const name=(protect?'Ricordo-protetto':safe(r.title))+'-'+id.slice(0,8)+'.'+ext;
- if(!bridge.beginVoiceQr(id,name,mime,blob.size,protect))throw Error(t('Google Drive non disponibile.','Google Drive unavailable.'));
+ if(!(code?bridge.beginRecoverableVoiceQr(id,name,blob.size,code,r.title||'Voice memory'):bridge.beginVoiceQr(id,name,mime,blob.size,protect)))throw Error(t('Google Drive non disponibile.','Google Drive unavailable.'));
+ return sendStaged(id,blob);
+}
+async function sendStaged(id,blob){const bridge=window.AndroidDrive;
  try{
   for(let off=0;off<blob.size;off+=196608){
    const bytes=new Uint8Array(await blob.slice(off,off+196608).arrayBuffer());
@@ -73,7 +77,7 @@ async function prepare(linked){
  }
  passwordField(pw,t('Password (almeno 12 caratteri)','Password (at least 12 characters)'));
  passwordField(repeat,t('Ripeti password','Repeat password'));
- fields.append(hint);form.append(fields,warning,start,cancel,progress);d.append(heading,description,form);document.body.append(d);
+ const recover=make('input'),recoverLabel=make('label'),recoverText=make('span',t(' Consenti il recupero tramite il mio account Google',' Allow recovery through my Google account'));recover.type='checkbox';recover.checked=!!window.AndroidDrive?.supportsQrRecovery?.();recover.disabled=!recover.checked;recoverLabel.append(recover,recoverText);fields.append(hint,recoverLabel);form.append(fields,warning,start,cancel,progress);d.append(heading,description,form);document.body.append(d);
  start.type='submit';cancel.type='button';progress.setAttribute('role','status');
  let running=false,result=null,resolveDialog;const resultPromise=new Promise(resolve=>{resolveDialog=resolve});
  function mode(){return radios.protected.checked?'protected':radios.plain.checked?'plain':'none'}
@@ -82,10 +86,10 @@ async function prepare(linked){
   fields.hidden=!protect;
   hint.textContent=n<12?t(n+'/12 caratteri - ne mancano '+(12-n),n+'/12 characters - '+(12-n)+' remaining'):pw.value===repeat.value?t('✓ Le password coincidono','✓ Passwords match'):t('Le password non coincidono','Passwords do not match');
   hint.style.color=n>=12&&pw.value===repeat.value?'#38704b':'#a33b32';
-  warning.textContent=protect?t('Solo copie cifrate saranno condivise tramite link. Conserva la password: il recupero via Google non è ancora disponibile.','Only encrypted copies will be link-shared. Keep the password: Google recovery is not available yet.'):mode()==='plain'?t('Chiunque possieda il link o il QR potrà ascoltare e scaricare le copie.','Anyone with the link or QR can listen to and download the copies.'):t('Gli audio restano nell’app.','Audio remains in the app.');
+  warning.textContent=protect?(recover.checked?t('Solo copie cifrate saranno condivise. Una chiave di recupero sarà salvata nello spazio privato dell’app nel tuo Google Drive. Chi accede al tuo account e alla chiave può recuperare il ricordo.','Only encrypted copies are shared. A recovery key is saved in private app storage in your Google Drive. Access to your account and key allows recovery.'):t('Solo copie cifrate saranno condivise. Senza recupero Google, conserva la password originale.','Only encrypted copies are shared. Without Google recovery, keep the original password.')):mode()==='plain'?t('Chiunque possieda il link o il QR potrà ascoltare e scaricare le copie.','Anyone with the link or QR can listen to and download the copies.'):t('Gli audio restano nell’app.','Audio remains in the app.');
   start.disabled=running||(protect&&(!window.LFTVoiceLock.passwordOk(pw.value)||pw.value!==repeat.value));
  }
- for(const input of [...Object.values(radios),pw,repeat])input.addEventListener('input',update);
+ for(const input of [...Object.values(radios),pw,repeat,recover])input.addEventListener('input',update);
  cancel.onclick=()=>{if(!running)d.close()};d.addEventListener('cancel',e=>{if(running)e.preventDefault()});
  d.addEventListener('close',()=>{pw.value=repeat.value='';d.remove();resolveDialog(result)},{once:true});
  form.onsubmit=async e=>{
@@ -103,7 +107,7 @@ async function prepare(linked){
    let i=0;
    for(const r of records.values()){
     progress.textContent=t('Caricamento ricordo ','Uploading memory ')+(++i)+' / '+records.size;
-    const cloud=window.LFTVoiceQR.clean(await upload(r,chosen==='protected',pw.value));
+    const cloud=window.LFTVoiceQR.clean(await upload(r,chosen==='protected',pw.value,recover.checked));
     if(!cloud)throw Error(t('Link Drive non valido.','Invalid Drive link.'));
     const url=chosen==='protected'?window.LFTVoiceQR.protectedURL(cloud,true):cloud;
     window.LFTVoiceQR.make(url);urls.set(r.id,url);
@@ -117,5 +121,5 @@ async function prepare(linked){
  };
  update();d.showModal();return resultPromise;
 }
-window.LFTAutoQR=Object.freeze({prepare});
+window.LFTAutoQR=Object.freeze({prepare,async replace(readRequest,blob){const id=crypto.randomUUID();if(!window.AndroidDrive.beginQrRecoveryReplace(id,readRequest,blob.size))throw Error(t('Impossibile preparare la nuova copia cifrata.','Cannot prepare replacement encrypted copy.'));return sendStaged(id,blob)}});
 })();
