@@ -77,7 +77,7 @@ async function prepare(linked){
  }
  passwordField(pw,t('Password (almeno 12 caratteri)','Password (at least 12 characters)'));
  passwordField(repeat,t('Ripeti password','Repeat password'));
- const recover=make('input'),recoverLabel=make('label'),recoverText=make('span',t(' Consenti il recupero tramite il mio account Google',' Allow recovery through my Google account'));recover.type='checkbox';recover.checked=!!window.AndroidDrive?.supportsQrRecovery?.();recover.disabled=!recover.checked;recoverLabel.append(recover,recoverText);fields.append(hint,recoverLabel);form.append(fields,warning,start,cancel,progress);d.append(heading,description,form);document.body.append(d);
+ const recover=make('input'),recoverLabel=make('label'),recoverText=make('span',t(' Consenti il recupero tramite il mio account Google',' Allow recovery through my Google account'));recover.type='checkbox';recover.checked=false;recover.disabled=!window.AndroidDrive?.supportsQrRecovery?.();recoverLabel.append(recover,recoverText);fields.append(hint,recoverLabel);form.append(fields,warning,start,cancel,progress);d.append(heading,description,form);document.body.append(d);
  start.type='submit';cancel.type='button';progress.setAttribute('role','status');
  let running=false,result=null,resolveDialog;const resultPromise=new Promise(resolve=>{resolveDialog=resolve});
  function mode(){return radios.protected.checked?'protected':radios.plain.checked?'plain':'none'}
