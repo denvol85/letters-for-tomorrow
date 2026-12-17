@@ -15,13 +15,33 @@ const types={opus:'audio/ogg',ogg:'audio/ogg',oga:'audio/ogg',m4a:'audio/mp4',mp
 function extension(r){return (r.filename||'').split('.').pop().toLowerCase()}
 function audioType(r){const type=(r.blob.type||'').split(';')[0].toLowerCase();return /^audio\/[a-z0-9.+-]+$/.test(type)?type:types[extension(r)]||''}
 function safe(s){return String(s||'voice').replace(/[^\p{L}\p{N} _.-]/gu,'_').replace(/^[. ]+|[. ]+$/g,'').slice(0,70)||'voice'}
+// Drive does not reliably preview audio-only WebM. Convert the SHARE COPY only.
+const SHARE_WAV_RATE=16000;
+function wavHeader(count,rate){const header=new ArrayBuffer(44),v=new DataView(header);const ascii=(off,value)=>{for(let i=0;i<value.length;i++)v.setUint8(off+i,value.charCodeAt(i))};ascii(0,'RIFF');v.setUint32(4,36+count*2,true);ascii(8,'WAVE');ascii(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);ascii(36,'data');v.setUint32(40,count*2,true);return header}
+async function compatibleWebm(blob,duration){
+ const AC=window.AudioContext||window.webkitAudioContext,Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+ if(!AC||!Offline)throw Error(t('Conversione audio non disponibile: prova il QR con password.','Audio conversion unavailable: try a password-protected QR.'));
+ const tooLong=()=>Error(t('Questo audio è troppo lungo per una copia WAV da 64 MB. Esporta con QR protetto da password per conservare il formato originale.','This recording is too long for a 64 MB WAV copy. Export with a password-protected QR to keep the original format.'));
+ if(Number.isFinite(duration)&&duration*SHARE_WAV_RATE*2+44>max)throw tooLong();
+ const ctx=new AC();
+ try{
+  const decoded=await ctx.decodeAudioData(await blob.arrayBuffer());
+  const frames=Math.ceil(decoded.duration*SHARE_WAV_RATE);if(!frames||frames*2+44>max)throw tooLong();
+  const off=new Offline(1,frames,SHARE_WAV_RATE),source=off.createBufferSource();source.buffer=decoded;source.connect(off.destination);source.start();
+  const mono=(await off.startRendering()).getChannelData(0),parts=[wavHeader(mono.length,SHARE_WAV_RATE)];
+  for(let offset=0;offset<mono.length;offset+=32768){const n=Math.min(32768,mono.length-offset),buffer=new ArrayBuffer(n*2),view=new DataView(buffer);for(let i=0;i<n;i++){const sample=Math.max(-1,Math.min(1,mono[offset+i]||0));view.setInt16(i*2,Math.round(sample*(sample<0?32768:32767)),true)}parts.push(buffer)}
+  return new Blob(parts,{type:'audio/wav'});
+ }finally{await ctx.close().catch(()=>{})}
+}
 async function upload(r,protect,password){
  if(r.blob.size>max)throw Error(t('Audio superiore a 64 MB.','Audio exceeds 64 MB.'));
  const audioMime=audioType(r);if(!audioMime)throw Error(t('Formato audio non riconosciuto.','Unsupported audio format.'));
- const mime=protect?'application/octet-stream':audioMime;
- const blob=protect?await window.LFTVoiceLock.encrypt(new Blob([r.blob],{type:audioMime}),password):r.blob;
+ const convert=!protect&&audioMime==='audio/webm';
+ const shared=convert?await compatibleWebm(r.blob,r.duration):r.blob;
+ const mime=protect?'application/octet-stream':convert?'audio/wav':audioMime;
+ const blob=protect?await window.LFTVoiceLock.encrypt(new Blob([r.blob],{type:audioMime}),password):shared;
  const id=crypto.randomUUID(),bridge=window.AndroidDrive;
- const ext=protect?'lftaudio':(types[extension(r)]?extension(r):Object.keys(types).find(k=>types[k]===mime)||'audio');
+ const ext=protect?'lftaudio':convert?'wav':(types[extension(r)]?extension(r):Object.keys(types).find(k=>types[k]===mime)||'audio');
  const name=(protect?'Ricordo-protetto':safe(r.title))+'-'+id.slice(0,8)+'.'+ext;
  if(!bridge.beginVoiceQr(id,name,mime,blob.size,protect))throw Error(t('Google Drive non disponibile.','Google Drive unavailable.'));
  try{
