@@ -61,6 +61,7 @@ function dialog({title,description='',allowGoogle=false,repeat=false,initial=''}
  box.style.cssText='max-width:min(92vw,460px);width:100%;max-height:85dvh;overflow:auto;background:#fffcf6;color:#414b40;border:1px solid #c9c8b9;border-radius:16px;padding:20px;box-sizing:border-box';
  const form=make('form'),p=make('input'),p2=make('input'),hint=make('small'),submit=make('button',t('Continua','Continue')),cancel=make('button',t('Annulla','Cancel'));
  box.append(make('h2',title));if(description)box.append(make('p',description));
+ const advice=make('p',repeat?t('Importante: usa la stessa password di backup su tutti i tuoi dispositivi collegati allo stesso account Google. Se la cambi, aggiornala anche sugli altri dispositivi.','Important: use the same backup password on every device connected to the same Google account. If you change it, update it on your other devices too.'):t('Usa la password con cui è stato creato questo backup. Per sincronizzare i dispositivi, mantieni la stessa password e lo stesso account Google.','Use the password that was used to create this backup. For device sync, keep the same password and Google account.'));advice.style.cssText='font-size:.92em;line-height:1.5;border-left:3px solid #68765c;padding:8px 10px;background:#eef0e7;border-radius:4px';box.append(advice);
  function password(input,txt){const l=make('label',txt),row=make('div'),eye=make('button','◉');input.type='password';input.maxLength=1024;input.autocomplete='off';input.style.cssText='width:100%;min-width:0';row.style.cssText='display:flex;align-items:center;gap:6px';eye.type='button';eye.setAttribute('aria-label',t('Mostra o nascondi password','Show or hide password'));eye.onclick=()=>{input.type=input.type==='password'?'text':'password'};row.append(input,eye);l.append(row);form.append(l)}
  password(p,repeat?t('Nuova password','New password'):t('Password backup','Backup password'));p.value=initial;
  if(repeat){password(p2,t('Ripeti password','Repeat password'));form.append(hint)}
@@ -101,7 +102,7 @@ async function read(payload){
    if(!next)return;
    if(!window.AndroidDrive.rememberPassword(next.password))throw Error(t('Impossibile salvare la password.','Unable to save password.'));
    drivePassword=next.password;syncLast='';syncKnown={};markDriveDirty(true);driveProgress();
-   alert(t('Password modificata per i prossimi backup. Le copie precedenti restano disponibili. Sugli altri dispositivi usa la nuova password oppure il recupero Google, se disponibile.','Password changed for future backups. Earlier copies remain available. On other devices use the new password or Google recovery, where available.'));
+   alert(t('Password modificata per i prossimi backup. Le copie precedenti restano disponibili. Aggiorna la password anche sugli altri dispositivi prima di sincronizzarli. Per le copie precedenti usa la password originale oppure il recupero Google, se disponibile.','Password changed for future backups. Earlier copies remain available. Update the password on your other devices before syncing. For earlier copies use the original password or Google recovery, where available.'));
    return;
   }
   if(!confirm(t('Sostituire i diari locali con questo backup? Gli audio esistenti saranno conservati e uniti.','Replace local diaries with this backup? Existing voice recordings will be preserved and merged.')))return;
