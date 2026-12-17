@@ -131,7 +131,22 @@ function draw(){h.textContent=t('Ricordi vocali','Voice Memories');sub.textConte
  }}
 // One recording may be linked to many saved letters; the original Blob is never duplicated.
 const keyFor=(bookId,letterId)=>JSON.stringify([bookId,letterId]);
-const linksOf=r=>Array.isArray(r.letterLinks)?r.letterLinks:[];
+const rawLinks=r=>Array.isArray(r.letterLinks)?r.letterLinks:[];
+// Only unlink confirmed deletions. A letter absent from an incomplete device/backup is not proof of deletion.
+function deletedLink(k,journal=db){
+ if(journal.deletedBooks?.includes(k.bookId))return true;
+ const tombstone=journal.deletedLetters?.[k.letterId];
+ return Array.isArray(tombstone)&&tombstone.length>0&&!journal.books.some(b=>b.sid===k.bookId&&b.letters.some(l=>l.sid===k.letterId));
+}
+const linksOf=(r,journal=db)=>rawLinks(r).filter(k=>!deletedLink(k,journal));
+async function pruneDeletedLinks(){
+ await dbReady;
+ const tx=database.transaction('audio','readwrite'),store=tx.objectStore('audio');
+ const done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error('Transaction aborted'));tx.onerror=()=>reject(tx.error)});
+ let count=0;
+ try{const all=await reqResult(store.getAll());for(const r of all){const remaining=linksOf(r);if(remaining.length!==rawLinks(r).length){store.put({...r,letterLinks:remaining});count++}}}catch(e){try{tx.abort()}catch{}await done.catch(()=>{});throw e}
+ await done;if(count){voiceChanged();await load()}return count;
+}
 const linkMatches=(a,b)=>a.bookId===b.bookId&&a.letterId===b.letterId;
 function listLetterTargets(){
  normalizeSync(db);
@@ -221,7 +236,7 @@ async function refreshDiaryLinks(){
  const token=++diaryRenderToken,container=document.getElementById('letters');for(const n of container.querySelectorAll('.vmDiaryAudioButton'))n.remove();const b=db.books[book];if(!b)return;
  try{normalizeSync(db);await dbReady;const a=await reqResult(database.transaction('audio').objectStore('audio').getAll());if(token!==diaryRenderToken||db.books[book]!==b)return;const sections=[...container.children];b.letters.forEach((l,i)=>{const target={bookId:b.sid,letterId:l.sid,bookName:b.name,title:l.title||t('Senza titolo','Untitled'),date:l.date},count=a.filter(r=>linksOf(r).some(k=>linkMatches(k,target))).length;if(!count||!sections[i])return;const button=btn('♫ '+t('Ricordi vocali','Voice memories')+' ('+count+')',async()=>{await show(target)});button.className='vmDiaryAudioButton';button.addEventListener('click',e=>e.stopPropagation());sections[i].append(button)})}catch(e){console.warn('Voice links:',e)}
 }
-window.LFTVoiceLinks=Object.freeze({canExportQR:()=>premium(),refreshEditor:refreshEditorLinks,refreshDiary:refreshDiaryLinks,async forLetter(bookId,letterId){await dbReady;const all=await reqResult(database.transaction('audio').objectStore('audio').getAll());return all.flatMap(r=>{const link=linksOf(r).find(k=>k.bookId===bookId&&k.letterId===letterId);return link?[{id:r.id,title:displayTitle(r),created:r.created,duration:r.duration,transcript:link.includeTranscript?r.transcript||'':'',qrProtected:!!link.qrProtected,qrUrl:(!window.AndroidPrint||isPremium())?(link.qrProtected?window.LFTVoiceQR?.protectedURL(link.qrUrl)||'':window.LFTVoiceQR?.clean(link.qrUrl)||''):'',filename:r.filename,blob:r.blob}]:[]})}});
+window.LFTVoiceLinks=Object.freeze({canExportQR:()=>premium(),pruneDeletedLinks,refreshEditor:refreshEditorLinks,refreshDiary:refreshDiaryLinks,async forLetter(bookId,letterId){await dbReady;const all=await reqResult(database.transaction('audio').objectStore('audio').getAll());return all.flatMap(r=>{const link=linksOf(r).find(k=>k.bookId===bookId&&k.letterId===letterId);return link?[{id:r.id,title:displayTitle(r),created:r.created,duration:r.duration,transcript:link.includeTranscript?r.transcript||'':'',qrProtected:!!link.qrProtected,qrUrl:(!window.AndroidPrint||isPremium())?(link.qrProtected?window.LFTVoiceQR?.protectedURL(link.qrUrl)||'':window.LFTVoiceQR?.clean(link.qrUrl)||''):'',filename:r.filename,blob:r.blob}]:[]})}});
 new MutationObserver(()=>refreshEditorLinks()).observe(document.getElementById('editor'),{attributes:true,attributeFilter:['hidden']});
 new MutationObserver(()=>refreshDiaryLinks()).observe(document.getElementById('letters'),{childList:true});
 
@@ -230,7 +245,7 @@ function bytes64(bytes){let chunks=[];for(let i=0;i<bytes.length;i+=24576)chunks
 function from64(text){if(typeof text!=='string'||text.length%4!==0||!/^[A-Za-z0-9+/]*={0,2}$/.test(text))throw Error('Invalid audio encoding');const raw=atob(text),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);return bytes}
 async function voiceSnapshot(){
  if(busy)throw Error(t('Completa prima l’operazione audio in corso.','Finish the current audio operation first.'));
- await dbReady;const tx=database.transaction(['audio','folders','prefs']);const [a,f,p]=await Promise.all([reqResult(tx.objectStore('audio').getAll()),reqResult(tx.objectStore('folders').getAll()),reqResult(tx.objectStore('prefs').get('transcription'))]);
+ await pruneDeletedLinks();const tx=database.transaction(['audio','folders','prefs']);const [a,f,p]=await Promise.all([reqResult(tx.objectStore('audio').getAll()),reqResult(tx.objectStore('folders').getAll()),reqResult(tx.objectStore('prefs').get('transcription'))]);
  const audio=[];for(const entry of a){const {blob,...meta}=entry;if(!(blob instanceof Blob)||!blob.size)throw Error('Invalid stored audio');audio.push({...meta,mime:blob.type,base64:bytes64(new Uint8Array(await blob.arrayBuffer()))})}
  return {version:1,folders:f.sort((a,b)=>a.id.localeCompare(b.id)),audio:audio.sort((a,b)=>a.id.localeCompare(b.id)),usedTranscripts:[...new Set(p?.ids||[])].sort()};
 }
@@ -243,8 +258,8 @@ function validateVoiceSnapshot(x){
  return {folders:f,audio:a,usedTranscripts:x.usedTranscripts};
 }
 async function digest(blob){const hash=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());return Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')}
-function stableMeta(a){const {blob,...meta}=a;return JSON.stringify(Object.fromEntries(Object.keys(meta).sort().map(k=>[k,meta[k]])))}
-async function restoreVoiceSnapshot(prepared){
+function stableMeta(a,journal=db){const {blob,...meta}=a;meta.letterLinks=linksOf(a,journal);return JSON.stringify(Object.fromEntries(Object.keys(meta).sort().map(k=>[k,meta[k]])))}
+async function restoreVoiceSnapshot(prepared,comparisonJournal=db){
  if(busy)throw Error(t('Completa prima l’operazione audio in corso.','Finish the current audio operation first.'));
  busy=true;
  try{
@@ -261,8 +276,8 @@ async function restoreVoiceSnapshot(prepared){
    let a={...incoming,folderId:folderMap.get(incoming.folderId)||''},id=a.id;
    const local=existingAudio.get(id);
    if(local){
-    const same=stableMeta({...local,folderId:local.folderId||''})===stableMeta(a)&&local.blob.type===a.blob.type&&local.blob.size===a.blob.size&&await digest(local.blob)===await digest(a.blob);
-    if(!same){const suffix=(await digest(new Blob([stableMeta(a),a.blob.type,await digest(a.blob)]))).slice(0,24);id=a.id+'-import-'+suffix;let n=1;while(existingAudio.has(id)){const other=existingAudio.get(id);if(stableMeta(other)===stableMeta({...a,id})&&other.blob.type===a.blob.type&&other.blob.size===a.blob.size&&await digest(other.blob)===await digest(a.blob))break;id=a.id+'-import-'+suffix+'-'+n++}a={...a,id}}
+    const same=stableMeta({...local,folderId:local.folderId||''},comparisonJournal)===stableMeta(a,comparisonJournal)&&local.blob.type===a.blob.type&&local.blob.size===a.blob.size&&await digest(local.blob)===await digest(a.blob);
+    if(!same){const suffix=(await digest(new Blob([stableMeta(a,comparisonJournal),a.blob.type,await digest(a.blob)]))).slice(0,24);id=a.id+'-import-'+suffix;let n=1;while(existingAudio.has(id)){const other=existingAudio.get(id);if(stableMeta(other,comparisonJournal)===stableMeta({...a,id},comparisonJournal)&&other.blob.type===a.blob.type&&other.blob.size===a.blob.size&&await digest(other.blob)===await digest(a.blob))break;id=a.id+'-import-'+suffix+'-'+n++}a={...a,id}}
    }
    audioMap.set(incoming.id,id);
    if(!existingAudio.has(id)){existingAudio.set(id,a);addAudio.push(a)}
@@ -308,7 +323,7 @@ if(window.AndroidSharedAudio){
  // Cold start and return from device authentication, without storing the original URI in JS.
  setInterval(()=>{checkShare().catch(console.warn)},1500);checkShare().catch(console.warn);
 }
-async function show(target=null){if(dialog.open||busy)return;expandedVoiceId=null;folderChooser.open=false;letterMode=target;if(target)currentFolder='all';dialog.showModal();dialog.scrollTop=0;busy=true;draw();try{await load()}catch(e){fail(e)}finally{busy=false;draw()}}
+async function show(target=null){if(dialog.open||busy)return;expandedVoiceId=null;folderChooser.open=false;letterMode=target;if(target)currentFolder='all';dialog.showModal();dialog.scrollTop=0;busy=true;draw();try{await pruneDeletedLinks();await load()}catch(e){fail(e)}finally{busy=false;draw()}}
 dialog.addEventListener('close',()=>{expandedVoiceId=null;letterMode=null;if(recorder?.state==='recording')recorder.stop();clearURLs();refreshEditorLinks();refreshDiaryLinks()});
 let lastUILanguage=document.documentElement.lang;new MutationObserver(()=>{if(lastUILanguage===document.documentElement.lang)return;lastUILanguage=document.documentElement.lang;status.textContent='';for(const [id,message] of transcriptionMessages)if(message!=='saved')transcriptionMessages.delete(id);if(!busy)draw();refreshEditorLinks();refreshDiaryLinks()}).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
 draw();
