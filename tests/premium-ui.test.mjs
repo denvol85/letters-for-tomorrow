@@ -3,19 +3,39 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const html=readFileSync(new URL('../www/index.html',import.meta.url),'utf8');
 const native=readFileSync(new URL('../native/MainActivity.java',import.meta.url),'utf8');
-const source=html.slice(html.indexOf('let restoreBusy='),html.indexOf(" document.addEventListener('click',e=>",html.indexOf('let restoreBusy=')));
+// Check the actual HTML shell before exercising the real commerce script.
+// A truncated script or missing asset must fail even when the remaining JS is valid.
+const scriptCount=(html.match(/<script\b/gi)||[]).length;
+const closedCount=(html.match(/<\/script\s*>/gi)||[]).length;
+assert.equal(scriptCount,closedCount,'Every script must be closed');
+assert.match(html,/<\/html>\s*$/,'App HTML is incomplete');
+const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+assert.equal(scripts.length,scriptCount);
+const external=scripts.map(m=>m[1].match(/\bsrc="([^"]+)"/i)?.[1]).filter(Boolean);
+const expected=['trash-guide.js','qr-generator.js','voice-qr.js','voice-lock.js','voice-memories.js','dictation.js','diary-zip.js','voice-protected-export.js','voice-auto-qr.js','drive-recovery.js','qr-recovery.js'];
+assert.deepEqual(external.map(p=>p.split('?')[0]),expected,'Every app module must load in order');
+for(const asset of external){const js=readFileSync(new URL('../www/'+asset.split('?')[0],import.meta.url),'utf8');new vm.Script(js,{filename:asset})}
+for(const match of scripts){if(!/\bsrc=/.test(match[1]))new vm.Script(match[2])}
+assert.match(scripts.at(-1)[2],/window\.LFTTrash\.init\(\);syncLabel\(\)/,'Final initialization script missing');
+const commerce=scripts.find(m=>m[2].includes('window.commerceEvent=(type,value)=>'));
+assert.ok(commerce,'Commerce initialization script missing');
+const source=commerce[2];
+assert.match(source,/window\.AndroidCommerce\.refreshBilling\(\)/);
+const ids=new Set([...html.matchAll(/\bid=["']([^"']+)["']/g)].map(m=>m[1]));
 const els=new Map();
-const $=id=>{if(!els.has(id))els.set(id,{hidden:false,disabled:false,textContent:'',style:{},classList:{toggle:(key,value)=>{els.get(id)[key]=value}},addEventListener(){}});return els.get(id)};
-let restoreCalls=0,refreshCalls=0,visible=[];
+const $=id=>{assert.ok(ids.has(id),'Missing DOM element: '+id);if(!els.has(id))els.set(id,{hidden:false,disabled:false,textContent:'',style:{},classList:{toggle:(key,value)=>{els.get(id)[key]=value}},addEventListener(){}});return els.get(id)};
+let restoreCalls=0,refreshCalls=0,purchaseCalls=0,privacyCalls=0,visible=[];
 const timers=new Map();let next=0;
-const window={AndroidCommerce:{restore(){restoreCalls++},refreshBilling(){refreshCalls++},adPrivacyRequired:()=>true,setLibraryVisible:v=>visible.push(v)}};
-const c=vm.createContext({window,$,en:false,commercialPremium:false,commercialReady:true,commercialPrice:'€4.99',document:{body:{dataset:{screen:'library'}},hidden:false,querySelector:()=>null,addEventListener(){}},MutationObserver:class{observe(){}},setTimeout:f=>{timers.set(++next,f);return next},clearTimeout:id=>timers.delete(id),queueMicrotask:()=>{}});
+const window={AndroidDrive:{supportsComplete:()=>true},AndroidCommerce:{cachedPremium:()=>false,productAvailable:()=>true,formattedPrice:()=>'€4.99',restore(){restoreCalls++},purchase(){purchaseCalls++},adPrivacyOptions(){privacyCalls++},refreshBilling(){refreshCalls++},adPrivacyRequired:()=>true,setLibraryVisible:v=>visible.push(v)}};
+const c=vm.createContext({window,$,en:false,document:{body:{dataset:{screen:'library'}},hidden:false,querySelector:()=>null,addEventListener(){}},MutationObserver:class{observe(){}},setTimeout:f=>{timers.set(++next,f);return next},clearTimeout:id=>timers.delete(id),queueMicrotask:()=>{}});
 vm.runInContext(source,c);
 assert.equal(restoreCalls,0,'Startup must not simulate an explicit restore');
 assert.equal(refreshCalls,1);
 assert.equal($('premiumBuy').hidden,false);
 assert.equal($('refreshBilling').hidden,true);
 assert.equal($('premiumBuy').textContent,'Sblocca Premium · €4.99');
+$('premiumBuy').onclick();assert.equal(purchaseCalls,1);
+$('adPrivacyOptions').onclick();assert.equal(privacyCalls,1);
 $('premiumRestore').onclick();
 assert.equal(restoreCalls,1);
 assert.equal($('premiumRestore').disabled,true);
