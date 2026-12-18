@@ -332,7 +332,8 @@ const PAPER_STYLES=[
  {it:'Acquerello',en:'Watercolour',base:'#fffaf6',line:'#d499a8',pattern:'watercolour'},
  {it:'Puntinata',en:'Dotted',base:'#fbfaf5',line:'#c6cbbd',pattern:'dots'},
  {it:'Quadretti',en:'Grid',base:'#fbfaf6',line:'#cbd8cc',pattern:'grid'},
- {it:'Righe eleganti',en:'Elegant lines',base:'#faf6ec',line:'#c0b9a2',pattern:'elegant'}
+ {it:'Righe eleganti',en:'Elegant lines',base:'#faf6ec',line:'#c0b9a2',pattern:'elegant'},
+ {it:'Floreale a righe',en:'Lined floral',base:'#fff9f3',line:'#9eaa92',pattern:'floral-lined'}
 ];
 function normalPaperId(id){return Number.isInteger(id)&&id>=0&&id<PAPER_STYLES.length?id:0}
 function validPaperColor(value,fallback){return typeof value==='string'&&/^#[a-f0-9]{6}$/i.test(value)?value.toLowerCase():fallback}
@@ -346,7 +347,7 @@ function drawPaperArtwork(g,x,y,w,h,id,design){
   let seed=8129;g.globalAlpha=.085;g.fillStyle=p.line;for(let i=0;i<1100;i++){seed=(Math.imul(seed,1664525)+1013904223)|0;const px=(seed>>>0)/4294967296*w;seed=(Math.imul(seed,1664525)+1013904223)|0;const py=(seed>>>0)/4294967296*h;g.fillRect(px,py,scale*(.35+(i%3)*.25),scale*.65)}g.globalAlpha=1;
  }
  if(p.pattern==='vintage'){const grad=g.createRadialGradient(w*.5,h*.47,w*.25,w*.5,h*.47,h*.75);grad.addColorStop(0,p.line+'00');grad.addColorStop(1,p.line+'60');g.fillStyle=grad;g.fillRect(0,0,w,h);g.strokeStyle=p.line+'88';g.lineWidth=scale;g.strokeRect(w*.026,w*.026,w*.948,h-w*.052);g.strokeStyle=p.line+'40';g.strokeRect(w*.034,w*.034,w*.932,h-w*.068)}
- if(p.pattern==='floral'){
+ if(['floral','floral-lined'].includes(p.pattern)){
   g.strokeStyle=p.line+'90';g.lineWidth=1.1*scale;
   const blossom=(cx,cy,r)=>{g.save();g.translate(cx,cy);for(let petal=0;petal<5;petal++){g.rotate(Math.PI*2/5);g.beginPath();g.fillStyle='#d5a5b266';g.ellipse(0,-r*.62,r*.38,r*.7,0,0,Math.PI*2);g.fill()}g.beginPath();g.fillStyle='#c7a86a99';g.arc(0,0,r*.3,0,Math.PI*2);g.fill();g.restore()};
   function sprig(cx,cy,flipX,flipY){g.save();g.translate(cx,cy);g.scale(flipX*scale,flipY*scale);g.strokeStyle=p.line+'99';g.lineWidth=1;g.beginPath();g.moveTo(2,3);g.quadraticCurveTo(8,28,12,56);g.moveTo(3,5);g.quadraticCurveTo(28,10,57,14);g.stroke();for(const [lx,ly,rot] of [[6,17,-.55],[11,35,.6],[20,10,.5],[38,12,-.7]]){g.save();g.translate(lx,ly);g.rotate(rot);g.fillStyle=p.line+'55';g.beginPath();g.ellipse(4,0,5,2.1,0,0,Math.PI*2);g.fill();g.restore()}blossom(12,56,4.7);blossom(57,14,4.7);blossom(5,7,5.7);g.restore()}
@@ -355,7 +356,7 @@ function drawPaperArtwork(g,x,y,w,h,id,design){
  if(p.pattern==='watercolour'){
   for(const [cx,cy,r] of [[0,0,.49],[w,h,.55],[w*.88,0,.31],[0,h*.93,.34]]){const grad=g.createRadialGradient(cx,cy,0,cx,cy,w*r);grad.addColorStop(0,p.line+'4d');grad.addColorStop(.58,p.line+'22');grad.addColorStop(1,p.line+'00');g.fillStyle=grad;g.fillRect(0,0,w,h)}
  }
- if(['lines','elegant','grid'].includes(p.pattern)){const step=w*(p.pattern==='grid'?.042:.084);g.strokeStyle=p.line;g.lineWidth=Math.max(.65,scale*.8);g.beginPath();for(let yy=step;yy<h;yy+=step)line(0,yy,w,yy);if(p.pattern==='grid')for(let xx=step;xx<w;xx+=step)line(xx,0,xx,h);g.stroke()}
+ if(['lines','elegant','grid','floral-lined'].includes(p.pattern)){const step=w*(p.pattern==='grid'?.042:.084),inset=p.pattern==='floral-lined'?w*.12:0;g.strokeStyle=p.line;g.lineWidth=Math.max(.65,scale*.8);g.beginPath();for(let yy=step;yy<h;yy+=step)line(inset,yy,w-inset,yy);if(p.pattern==='grid')for(let xx=step;xx<w;xx+=step)line(xx,0,xx,h);g.stroke()}
  if(p.pattern==='dots'){const step=w*.042;g.fillStyle=p.line;g.beginPath();for(let yy=step;yy<h;yy+=step)for(let xx=step;xx<w;xx+=step){g.moveTo(xx+scale*.85,yy);g.arc(xx,yy,scale*.85,0,Math.PI*2)}g.fill()}
  if(p.pattern==='elegant'){g.strokeStyle=p.line+'77';g.lineWidth=scale;g.beginPath();line(w*.045,0,w*.045,h);g.stroke()}
  g.restore()
