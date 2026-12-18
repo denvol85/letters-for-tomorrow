@@ -34,3 +34,22 @@ assert.equal(db.books[0].letters[0].rev,'r');
 assert.match(html,/<button id="homeSettings"[^>]*>[^]*?<span data-tool-it="Impostazioni" data-tool-en="Settings">Impostazioni<\/span>/);
 assert.match(html,/mergePersonalizations\(result.personalizations,incoming.personalizations\)/);
 console.log('Memory search, favorite persistence, tombstones, calendar and page navigation passed.');
+
+// Regression: the diary list intentionally hides its old Edit button, not the favourite star.
+assert.doesNotMatch(html,/#letters\s+section\s+button\s*\{[^}]*display\s*:\s*none/);
+assert.match(html,/#letters section button:not\(\.letter-favorite\)\{display:none\}/);
+assert.match(html,/#letters section > \.letter-favorite\{display:inline-flex;[^}]*width:44px;[^}]*height:44px/);
+assert.match(html,/s\.append\(favoriteButton\(db\.books\[book\],l\),h,meta\)/);
+assert.match(html,/@media print\{#letters section > \.letter-favorite\{display:none!important\}\}/);
+ok=true;
+context.document={createElement:()=>({setAttribute(k,v){this[k]=v},getAttribute(k){return this[k]}})};
+context.en=false;context.$=()=>({open:false});context.window={};
+run(slice('function favoriteKey(b,l)','function render(){'));
+context.star=run('favoriteButton(db.books[0],db.books[0].letters[0])');
+assert.equal(context.star.textContent,'☆');assert.equal(context.star['aria-pressed'],'false');
+let stopped=0;
+await context.star.onclick({stopPropagation:()=>stopped++});
+assert.equal(context.star.textContent,'★');assert.equal(context.star['aria-pressed'],'true');
+assert.equal(run("memoryFilter(letterMemoryEntries(db),'','favorite','','',new Set(personalizationEntries('favorites').map(r=>r.id))).length"),1);
+await context.star.onclick({stopPropagation:()=>stopped++});
+assert.equal(context.star.textContent,'☆');assert.equal(context.star['aria-pressed'],'false');assert.equal(stopped,2);
