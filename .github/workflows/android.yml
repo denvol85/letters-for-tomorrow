@@ -1,7 +1,7 @@
 name: Android build
 on:
   push:
-    branches: [main, voice-memories-test, release-1.5, home-preview-1.5.7, cover-preview-1.5.8]
+    branches: [main, voice-memories-test, release-1.5, home-preview-1.5.7, cover-preview-1.5.8, paper-preview-1.5.9]
   workflow_dispatch:
 permissions:
   contents: read
@@ -100,6 +100,8 @@ jobs:
         run: node --test tests/home-preview.test.mjs
       - name: Test custom diary covers
         run: node --test tests/cover-design.test.mjs
+      - name: Test paper styles and packaged fonts
+        run: node --test tests/paper-styles.test.mjs
       - name: Test Premium UI and restore outcomes
         run: node tests/premium-ui.test.mjs
       - name: Test QR password recovery cryptography
@@ -113,8 +115,8 @@ jobs:
           sed -i -E 's/(compileSdk|targetSdk) [0-9]+/\1 36/g' android/app/build.gradle
       - name: Set Android release version for Play upgrade
         run: |
-          sed -i -E 's/versionCode [0-9]+/versionCode 14/' android/app/build.gradle
-          sed -i -E 's/versionName "[^"]+"/versionName "1.5.8"/' android/app/build.gradle
+          sed -i -E 's/versionCode [0-9]+/versionCode 15/' android/app/build.gradle
+          sed -i -E 's/versionName "[^"]+"/versionName "1.5.9"/' android/app/build.gradle
       - run: cp native/MainActivity.java android/app/src/main/java/com/lettersfortomorrow/app/MainActivity.java
       - name: Disable implicit Android cloud backup
         run: |
@@ -221,6 +223,13 @@ jobs:
           }
           EOF
           fi
+      - name: Verify the Gradle distribution download
+        run: |
+          wrapper=android/gradle/wrapper/gradle-wrapper.properties
+          grep -q 'gradle-8.11.1-all.zip' "$wrapper"
+          sed -i 's|services.gradle.org/distributions/gradle-8.11.1-all.zip|downloads.gradle.org/distributions/gradle-8.11.1-bin.zip|' "$wrapper"
+          sed -i '/^distributionSha256Sum=/d' "$wrapper"
+          printf '\ndistributionSha256Sum=f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6\n' >> "$wrapper"
       - run: chmod +x gradlew && ./gradlew assembleDebug assembleRelease bundleRelease
         working-directory: android
       - uses: actions/upload-artifact@v4
