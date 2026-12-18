@@ -1,7 +1,7 @@
 name: Android build
 on:
   push:
-    branches: [main, voice-memories-test, release-1.5]
+    branches: [main, voice-memories-test, release-1.5, home-preview-1.5.7]
   workflow_dispatch:
 permissions:
   contents: read
@@ -96,6 +96,8 @@ jobs:
           assert.match(voice,/const max=5, limitSeconds=120/);
           assert.match(voice,/const premium=\(\)=>isPremium\(\);/);
           JS
+      - name: Test library home quick actions
+        run: node --test tests/home-preview.test.mjs
       - name: Test Premium UI and restore outcomes
         run: node tests/premium-ui.test.mjs
       - name: Test QR password recovery cryptography
@@ -109,8 +111,8 @@ jobs:
           sed -i -E 's/(compileSdk|targetSdk) [0-9]+/\1 36/g' android/app/build.gradle
       - name: Set Android release version for Play upgrade
         run: |
-          sed -i -E 's/versionCode [0-9]+/versionCode 12/' android/app/build.gradle
-          sed -i -E 's/versionName "[^"]+"/versionName "1.5.6"/' android/app/build.gradle
+          sed -i -E 's/versionCode [0-9]+/versionCode 13/' android/app/build.gradle
+          sed -i -E 's/versionName "[^"]+"/versionName "1.5.7"/' android/app/build.gradle
       - run: cp native/MainActivity.java android/app/src/main/java/com/lettersfortomorrow/app/MainActivity.java
       - name: Disable implicit Android cloud backup
         run: |
