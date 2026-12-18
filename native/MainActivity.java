@@ -113,6 +113,7 @@ public class MainActivity extends BridgeActivity {
  private static final boolean ADS_TEST_ONLY=true;
  private boolean adLibraryVisible=false,adForeground=false,adEntitlementKnown=false,adConsentStarted=false,adConsentUpdated=false,adConsentComplete=false,adConsentBusy=false,adsInitializing=false,adsInitialized=false,adDestroyed=false;
  private volatile boolean adPrivacyRequired=false;
+ private boolean adPrivacyRequested=false;
  private com.google.android.ump.ConsentInformation adConsent;
  private com.google.android.gms.ads.AdView homeBanner;
  private android.view.View bannerReservedView;
@@ -125,15 +126,18 @@ public class MainActivity extends BridgeActivity {
   adPrivacyRequired=adConsent!=null&&adConsent.getPrivacyOptionsRequirementStatus()==com.google.android.ump.ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED;
   commerceEvent("adPrivacy",adPrivacyRequired?"true":"false");
  }
+ private boolean consentUiReady(){
+  return !adDestroyed&&adForeground&&hasWindowFocus()&&(!protectedDiary()||unlocked)&&!authenticating;
+ }
  private void requestAdConsent(){
-  if(adConsentStarted||!mayShowBanner())return;
+  if(adConsentStarted||adConsentBusy||!consentUiReady())return;
   adConsentStarted=true;adConsentBusy=true;
   adConsent=com.google.android.ump.UserMessagingPlatform.getConsentInformation(this);
   com.google.android.ump.ConsentRequestParameters params=new com.google.android.ump.ConsentRequestParameters.Builder().build();
   adConsent.requestConsentInfoUpdate(this,params,()->{
-   if(adDestroyed)return;updateAdPrivacy();adConsentUpdated=true;adConsentBusy=false;
+   if(adDestroyed)return;adConsentUpdated=true;adConsentBusy=false;updateAdPrivacy();
    refreshBanner();
-  },error->{adConsentBusy=false;adConsentComplete=false;updateAdPrivacy();commerceEvent("adStatus","UMP "+error.getErrorCode()+": "+error.getMessage());});
+  },error->{if(adDestroyed)return;adConsentBusy=false;adConsentUpdated=false;adConsentComplete=false;updateAdPrivacy();commerceEvent("adStatus","UMP "+error.getErrorCode()+": "+error.getMessage());if(adPrivacyRequested){adPrivacyRequested=false;commerceEvent("adPrivacyError","Unable to update consent.");}});
  }
  private void showRequiredConsent(){
   if(adConsentBusy||adConsentComplete||!mayShowBanner())return;
@@ -141,18 +145,29 @@ public class MainActivity extends BridgeActivity {
   com.google.android.ump.UserMessagingPlatform.loadAndShowConsentFormIfRequired(this,error->{
    adConsentBusy=false;if(adDestroyed)return;updateAdPrivacy();
    adConsentComplete=error==null;
-   if(adConsentComplete)refreshBanner();else{adConsentUpdated=false;commerceEvent("adStatus","UMP "+error.getErrorCode()+": "+error.getMessage());}
+   if(adConsentComplete)refreshBanner();else{adConsentUpdated=false;commerceEvent("adStatus","UMP "+error.getErrorCode()+": "+error.getMessage());if(adPrivacyRequested){adPrivacyRequested=false;commerceEvent("adPrivacyError","Unable to load consent.");}}
   });
  }
  private void openAdPrivacyOptions(){
-  if(adDestroyed)return;
-  if(adConsentBusy){commerceEvent("adPrivacyError","Consent update is still in progress.");return;}
-  if(adConsent==null||!adPrivacyRequired){commerceEvent("adPrivacyError","Google has not made the privacy form available.");return;}
+  if(adDestroyed||adPrivacyRequested)return;
+  adPrivacyRequested=true;
+  commerceEvent("adPrivacyProgress","loading");
+  if(!adConsentBusy&&!adConsentUpdated)adConsentStarted=false;
+  refreshBanner();
+ }
+ private void showRequestedAdPrivacyOptions(){
+  if(!adPrivacyRequested||adConsentBusy||!adConsentUpdated||!consentUiReady())return;
+  adPrivacyRequested=false;
+  if(adConsent==null||!adPrivacyRequired){commerceEvent("adPrivacyUnavailable","not_required");return;}
   removeHomeBanner();adConsentBusy=true;
   com.google.android.ump.UserMessagingPlatform.showPrivacyOptionsForm(this,error->{
    adConsentBusy=false;if(adDestroyed)return;updateAdPrivacy();
-   if(error!=null){adConsentComplete=false;adConsentUpdated=false;adConsentStarted=false;commerceEvent("adPrivacyError","UMP "+error.getErrorCode()+": "+error.getMessage());return;}
-   adConsentComplete=true;refreshBanner();
+   if(error!=null){
+    adConsentComplete=false;adConsentUpdated=false;
+    commerceEvent("adPrivacyError","UMP "+error.getErrorCode()+": "+error.getMessage());
+    return;
+   }
+   adConsentComplete=true;commerceEvent("adPrivacyDone","ok");refreshBanner();
   });
  }
  private void removeHomeBanner(){
@@ -166,8 +181,12 @@ public class MainActivity extends BridgeActivity {
   }
  }
  private void refreshBanner(){
+  // Consent status and explicit privacy choices are independent of serving ads.
+  // Premium never shows a banner or an unsolicited consent form.
+  if(!adConsentStarted&&!adConsentBusy&&consentUiReady()&&(adEntitlementKnown||adPrivacyRequested))requestAdConsent();
+  if(adPrivacyRequested&&!adConsentBusy&&adConsentUpdated&&consentUiReady())showRequestedAdPrivacyOptions();
   if(!mayShowBanner()||adConsentBusy){removeHomeBanner();return;}
-  if(!adConsentStarted){requestAdConsent();return;}
+  if(!adConsentStarted)return;
   if(!adConsentComplete){if(adConsentUpdated&&adConsent!=null)showRequiredConsent();return;}
   if(adConsent==null||!adConsent.canRequestAds()){removeHomeBanner();return;}
   if(!adsInitialized){

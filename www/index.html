@@ -545,22 +545,26 @@ function premiumFeedbackText(){const messages={checking:en?'Checking purchases�
 function updatePremiumFeedback(){const p=$('premiumFeedback');p.textContent=premiumFeedbackText();p.hidden=!p.textContent}
 function setPremiumFeedback(message){restoreFeedback=message;updatePremiumFeedback()}
 function commercialUI(){let native=window.AndroidCommerce;$('refreshBilling').hidden=!native||commercialPremium||commercialReady;$('refreshBilling').disabled=availabilityBusy||restoreBusy;$('premiumBuy').hidden=commercialPremium;$('premiumBuy').disabled=!commercialReady||commercialPremium;$('premiumRestore').disabled=!native||restoreBusy||availabilityBusy;$('premiumStatus').classList.toggle('is-premium',commercialPremium);$('premiumStatus').textContent=commercialPremium?(en?'Premium active — unlimited diaries, letters and voice memories':'Premium attivo — diari, lettere e ricordi vocali illimitati'):(en?'Free — 5 diaries, 10 letters per diary, 5 voice memories':'Gratis — 5 diari, 10 lettere per diario, 5 ricordi vocali')+(!commercialReady?(en?' · Purchase temporarily unavailable':' · Acquisto temporaneamente non disponibile'):'');$('premiumBuy').textContent=(en?'Unlock Premium':'Sblocca Premium')+(commercialPrice?' · '+commercialPrice:'');$('freeAdSlot').hidden=true;updatePremiumFeedback();updateAdVisibility();updateAdPrivacyButton()}
-let adLibraryLast=null,adVisibilityQueued=false;
+let adLibraryLast=null,adVisibilityQueued=false,privacyBusy=false;
 function updateAdVisibility(){
  if(!window.AndroidCommerce)return;
  const visible=document.body.dataset.screen==='library'&&!commercialPremium&&!document.hidden&&!document.querySelector('dialog[open]')&&!document.fullscreenElement;
  if(visible!==adLibraryLast){adLibraryLast=visible;window.AndroidCommerce.setLibraryVisible(visible)}
 }
 $('refreshBilling').onclick=()=>{if(availabilityBusy||restoreBusy||!window.AndroidCommerce)return;availabilityBusy=true;setPremiumFeedback('availability');commercialUI();availabilityTimer=setTimeout(()=>{availabilityBusy=false;setPremiumFeedback('unavailable');commercialUI()},20000);window.AndroidCommerce.refreshBilling()};
-function updateAdPrivacyButton(){const b=$('adPrivacyOptions');const required=!!window.AndroidCommerce?.adPrivacyRequired?.();b.hidden=!required;b.style.display=required?'':'none';}
+function updateAdPrivacyButton(){const b=$('adPrivacyOptions');const required=!!window.AndroidCommerce?.adPrivacyRequired?.();b.hidden=!required;b.style.display=required?'':'none';b.disabled=privacyBusy;}
 function queueAdVisibility(){if(adVisibilityQueued)return;adVisibilityQueued=true;queueMicrotask(()=>{adVisibilityQueued=false;updateAdVisibility()})}
-$('adPrivacyOptions').onclick=()=>window.AndroidCommerce?.adPrivacyOptions?.();
+$('adPrivacyOptions').onclick=()=>{if(!privacyBusy)window.AndroidCommerce?.adPrivacyOptions?.()};
 new MutationObserver(queueAdVisibility).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['open','data-screen']});
 document.addEventListener('visibilitychange',updateAdVisibility);document.addEventListener('fullscreenchange',updateAdVisibility);
 window.commerceEvent=(type,value)=>{
  if(type==='billingStatus'||type==='adStatus')return;
  if(type==='adPrivacy'){updateAdPrivacyButton();return}
- if(type==='adPrivacyError'){const p=$('adPrivacyStatus');p.hidden=false;p.textContent=en?'Advertising privacy preferences are currently unavailable. Please try again.':'Preferenze privacy pubblicitaria momentaneamente non disponibili. Riprova.';return}
+ if(type==='adPrivacyProgress'||type==='adPrivacyDone'||type==='adPrivacyError'||type==='adPrivacyUnavailable'){
+  const p=$('adPrivacyStatus');privacyBusy=type==='adPrivacyProgress';
+  p.textContent=privacyBusy?(en?'Loading privacy preferences…':'Caricamento preferenze privacy…'):type==='adPrivacyError'?(en?'Advertising privacy preferences are currently unavailable. Please try again.':'Preferenze privacy pubblicitaria momentaneamente non disponibili. Riprova.'):type==='adPrivacyUnavailable'?(en?'Google does not currently require advertising privacy preferences.':'Google al momento non richiede la gestione delle preferenze pubblicitarie.'):'';
+  p.hidden=!p.textContent;updateAdPrivacyButton();return
+ }
  if(type==='restoreResult'){clearTimeout(restoreTimer);restoreBusy=false;setPremiumFeedback(value);commercialUI();return}
  if(type==='purchaseResult'||type==='error'){setPremiumFeedback('purchaseError');return}
  if(type==='ready'){commercialReady=value==='true';if(availabilityBusy){clearTimeout(availabilityTimer);availabilityBusy=false;setPremiumFeedback(commercialReady?'available':'unavailable')}}
