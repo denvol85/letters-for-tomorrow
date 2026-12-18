@@ -67,3 +67,13 @@ assert.match(html,/\['diaryDedication',cs.dedColor,cs.dedSize,cs.dedFont\|\|cs.f
 assert.match(html,/\[b.coverStyle\?\.font,b.coverStyle\?\.dedFont,/);
 
 console.log('Cover styles: legacy preserved; framed geometry constrained; custom style saved, restored, rendered and connected to sync/PDF.');
+
+// Layout, weight and independent alignment survive saving and restoration.
+run('setCoverStyle(legacyBook)');
+$('coverFreeText').checked=true;$('coverTitleX').value=32;$('coverTitleY').value=22;$('coverTitleBold').checked=false;$('coverTitleItalic').checked=true;$('coverTitleAlign').value='left';
+$('coverDedX').value=72;$('coverDedY').value=80;$('coverDedBold').checked=true;$('coverDedItalic').checked=false;$('coverDedAlign').value='right';
+context.freeStyle=run('readCoverStyle()');assert.equal(context.freeStyle.typography.free,true);assert.equal(context.freeStyle.typography.title.x,32);assert.equal(context.freeStyle.typography.dedication.y,80);
+context.freeBook={...context.legacyBook,coverStyle:context.freeStyle};context.freeCover=makeElement('button');run('setCoverStyle(freeBook);paintCover(freeCover,freeBook)');
+assert.equal(context.freeCover.children[0].style.left,'32%');assert.equal(context.freeCover.children[0].style.fontWeight,'normal');assert.equal(context.freeCover.children[1].style.textAlign,'right');assert.equal(context.freeCover.children[1].style.fontWeight,'bold');
+assert.equal($('coverTitleItalic').checked,true);
+for(const key of ['vintage','romantic','botanical','minimal']){context.key=key;run('chooseCoverTemplate(key)');assert.equal(run('readCoverStyle().design.spine'),'custom');assert.equal(run('coverDraft'),'data:image/jpeg;base64,abc')}
