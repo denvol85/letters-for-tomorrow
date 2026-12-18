@@ -29,6 +29,20 @@ assert.equal(run('readCoverStyle().design'),undefined);
 const original=makeElement('button');context.original=original;run('paintCover(original,legacyBook)');
 assert.match(original.style.backgroundImage,/data:image/);assert.equal(original.children.length,2);
 assert.equal(original.children[0].textContent,'Lettere a Isabel');
+assert.equal($('coverFont').value,'Georgia');assert.equal($('coverDedFont').value,'Georgia');
+assert.equal(run('readCoverStyle().dedFont'),undefined,'Legacy matching fonts keep the original stored layout');
+assert.equal(original.children[0].style.fontFamily,'Georgia');assert.equal(original.children[1].style.fontFamily,'Georgia');
+$('coverFont').value='Playfair Display';$('coverDedFont').value='Caveat';
+const splitStyle=run('readCoverStyle()');assert.equal(splitStyle.font,'Playfair Display');assert.equal(splitStyle.dedFont,'Caveat');
+context.splitBook={...context.legacyBook,coverStyle:splitStyle};context.splitCover=makeElement('button');
+run('setCoverStyle(splitBook)');run('paintCover(splitCover,splitBook)');
+assert.equal($('coverFont').value,'Playfair Display');assert.equal($('coverDedFont').value,'Caveat');
+assert.equal(context.splitCover.children[0].style.fontFamily,'Playfair Display');assert.equal(context.splitCover.children[1].style.fontFamily,'Caveat');
+// With equal choices, drop the optional field; an older diary keeps both fonts.
+$('coverDedFont').value='Playfair Display';assert.equal(run('readCoverStyle().dedFont'),undefined);
+const fontOptions=id=>[...html.match(new RegExp('<select id="'+id+'">([\\s\\S]*?)</select>'))[1].matchAll(/<option value="([^"]+)"/g)].map(m=>m[1]);
+assert.deepEqual(fontOptions('coverFont'),fontOptions('coverDedFont'));assert.equal(fontOptions('coverDedFont').length,10);
+
 context.customBook={...context.legacyBook,coverStyle:{...context.legacyBook.coverStyle,position:'flex-start',design:{photoMode:'polaroid',spine:'black',material:'cloth',photoX:53,photoY:64,photoSize:53,photoAngle:-12}}};
 run('setCoverStyle(customBook)');
 const saved=run('readCoverStyle()');assert.equal(saved.design.photoMode,'polaroid');assert.equal(saved.design.spine,'black');assert.equal(saved.design.material,'cloth');assert.equal(saved.design.photoAngle,-12);
@@ -42,4 +56,14 @@ $('coverPhotoMode').value='frame';run('changeCoverPhotoMode()');assert.equal(run
 $('coverPhotoMode').value='full';run('changeCoverPhotoMode()');assert.equal(run('readCoverStyle().design.photoMode'),'full');assert.equal($('coverPhotoAdjustments').hidden,true);
 assert.match(html,/\['name','color','cover','dedication','coverStyle','coverUpdated'\]/);
 assert.match(html,/drawCoverPdfPhoto\(g,photo,cv.width,cv.height,design\)/);
+// Exercise the real PDF cover text block with distinct family/style and line wrapping.
+const pdfStart=html.indexOf('let fonts=coverFonts(style),titleSize='),pdfEnd=html.indexOf('let jpeg=atob(cv.toDataURL',pdfStart);
+assert.ok(pdfStart>0&&pdfEnd>pdfStart);
+const painted=[];context.g={font:'',measureText(text){return {width:text.length*10}},fillText(text){painted.push([text,this.font])}};
+context.b=context.splitBook;context.style=splitStyle;context.design={photoMode:'full'};
+run(html.slice(pdfStart,pdfEnd));
+assert.match(painted[0][1],/^bold .*Playfair Display$/);assert.match(painted[1][1],/^italic .*Caveat$/);
+assert.match(html,/\['diaryDedication',cs.dedColor,cs.dedSize,cs.dedFont\|\|cs.font/);
+assert.match(html,/\[b.coverStyle\?\.font,b.coverStyle\?\.dedFont,/);
+
 console.log('Cover styles: legacy preserved; framed geometry constrained; custom style saved, restored, rendered and connected to sync/PDF.');
