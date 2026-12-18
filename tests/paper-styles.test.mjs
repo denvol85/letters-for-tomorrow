@@ -39,10 +39,21 @@ $('paperGallery').children[9].onclick();$('paperBaseColor').value='#ededed';$('p
 run('openPaperDialog()');$('paperGallery').children[9].onclick();$('paperBaseColor').value='#ededed';$('paperLineColor').value='#aabbcc';$('paperBaseColor').oninput();$('paperApply').onclick();assert.equal(run('paper'),9);assert.equal(run('paperDesign.base'),'#ededed');assert.equal(run('paperDesign.line'),'#aabbcc');assert.equal(saved,1);
 run('openPaperDialog()');$('paperGallery').children[11].onclick();$('paperBaseColor').value='#fffafa';$('paperLineColor').value='#9eaa92';$('paperBaseColor').oninput();$('paperApply').onclick();assert.equal(run('paper'),11);assert.equal(run('paperDesign.base'),'#fffafa');assert.equal(saved,2);
 assert.equal((html.match(/paperDesign\?\{paperDesign:\{\.\.\.paperDesign\}\}/g)||[]).length,2);
-assert.match(html,/applyPaperSurface\(sheet,l.paper,l.paperDesign\)/);assert.match(html,/drawPaperArtwork\(g,x,y,w,h,paperId,pd\)/);
+assert.match(html,/applyPaperSurface\(sheet,l.paper,l.paperDesign\)/);assert.match(html,/drawPaperArtwork\(g,x,y,w,h,paperId,pd,pd\?\.photo\?await img\(pd\.photo\):null\)/);
 assert.match(html,/await loadDiaryFonts\(b\)/);assert.match(html,/!document.querySelector\('dialog\[open\]'\)/);
 const fonts=[...css.matchAll(/@font-face\{font-family:'([^']+)'.*?base64,([A-Za-z0-9+/=]+)\)/g)];
 assert.equal(fonts.length,6);
 for(const [,name,data] of fonts){const font=Buffer.from(data,'base64');assert.equal(font.subarray(0,4).toString(),'wOFF');assert.ok(font.length>10000);assert.ok(html.includes('value="'+name+'"'))}
 assert.equal((css.match(/SIL Open Font License, Version 1\.1/gi)||[]).length>=6,true);
 console.log('12 paper styles, custom colours, cancel/apply, legacy, reader/PDF, and 6 licensed offline fonts passed.');
+
+// Spacing and a validated photo alter both writing and printed paper.
+context.photo='data:image/jpeg;base64,YQ==';
+assert.equal(run('normalPaperDesign(11,{spacing:12,photo,photoOpacity:40}).spacing'),12);
+assert.equal(run('paperWritingStep(11,{spacing:12})'),12);
+assert.equal(run('paperWritingStep(9,{spacing:6})'),12);
+assert.equal(run('normalPaperDesign(0,{photo:"https://example.com/image.jpg"})'),null);
+assert.equal(run('normalPaperDesign(0,{photo,photoOpacity:110}).photoOpacity'),100);
+calls.length=0;run('drawPaperArtwork(g,0,0,600,840,11,{photo,photoOpacity:40,spacing:12},{width:400,height:600})');
+assert.ok(calls.some(c=>c[0]==='globalAlpha'&&c[1]===0.4));assert.ok(calls.some(c=>c[0]==='drawImage'));
+run('applyPaperSurface(c,11,{photo,photoOpacity:40,spacing:12})');assert.match(context.c.style.backgroundImage,/data:image\/jpeg/);
