@@ -88,8 +88,9 @@ jobs:
           const voice = fs.readFileSync('www/voice-memories.js','utf8');
           assert.doesNotMatch(voice,/testPremium|Simula Premium|PROTOTIPO/);
           const code = html.slice(html.indexOf('const FREE_MAX_DIARIES'),html.indexOf('function commercialUI'));
-          const limit = new Function('commercialPremium','db','book','en','alert',code+";return [freeLimit('diary'),freeLimit('letter')]");
-          const full = {books:Array.from({length:5},()=>({letters:Array(10).fill({})}))};
+          const versions = html.slice(html.indexOf('function compareLetterVersions'),html.indexOf('function chooseLetterRevision'));
+          const limit = new Function('commercialPremium','db','book','en','alert',versions+code+";return [freeLimit('diary'),freeLimit('letter')]");
+          const full = {books:Array.from({length:5},()=>({letters:Array.from({length:10},(_,i)=>({sid:'letter-'+i,rev:'rev-'+i}))}))};
           assert.deepEqual(limit(false,full,0,false,()=>{}),[true,true]);
           assert.deepEqual(limit(true,full,0,false,()=>{}),[false,false]);
           assert.deepEqual(limit(false,{books:[{letters:[]}]},0,false,()=>{}),[false,false]);
