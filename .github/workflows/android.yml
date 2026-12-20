@@ -103,6 +103,8 @@ jobs:
         run: node --test tests/editor-gestures.test.mjs
       - name: Test duplicate revision safety and recovery
         run: node --test tests/letter-versions.test.mjs
+      - name: Test page insertion and reordering
+        run: node --test tests/page-order.test.mjs
       - name: Validate Italian date display
         run: node --test tests/italian-dates.test.mjs
       - name: Validate unlimited letters on the Free plan
