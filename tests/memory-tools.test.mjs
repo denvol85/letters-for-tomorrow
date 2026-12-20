@@ -11,6 +11,7 @@ const run=code=>vm.runInContext(code,context);
 run(html.match(/^function canonicalLetterValue.*$/m)[0]);
 run(slice('function compareLetterVersions','function chooseLetterRevision'));
 run(slice('function mergePersonalizations(a,b)','function mergeSnapshot('));
+run(slice('// User-visible dates always','function refreshLetterDateDisplay'));
 run(slice('// Local search only','let memoryMode='));
 run(html.match(/^function diaryReaderPages\(b\).*$/m)[0]);
 run(voice.match(/^function voiceSearchMatch\(r,query\).*$/m)[0]);
@@ -18,6 +19,7 @@ run(`const items=[...letterMemoryEntries(db),{type:'voice',id:'audio',title:'Com
 assert.equal(memoryFilter(items,'CAFFE auguri').length,1);
 assert.equal(memoryFilter(items,'felicita','voice')[0].id,'audio');
 assert.equal(memoryFilter(items,'','all','2026-12-18').length,2);
+assert.equal(memoryFilter(items,'18/12/2026').length,2);
 assert.equal(memoryFilter(items,'','favorite','','',new Set(['["diary","one"]']))[0].letterId,'one');
 assert.equal(memoryFilter(items,'','letter','','2026-12').length,2);
 assert.equal(calendarDays(2024,1).total,29);assert.equal(calendarDays(2024,1).offset,3);
