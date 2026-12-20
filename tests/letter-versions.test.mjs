@@ -101,7 +101,7 @@ for(const file of files){
   }
   assert.match(source,/if\(versions.length===1&&l.rev!==current.rev\)/);
   assert.match(source,/Elimina questa versione/);
-  assert.match(source,/#compactTools,#editor:fullscreen #compactTools\{position:sticky;top:0/);
+  assert.match(source,/#pinnedEditorTools,#editor:fullscreen #pinnedEditorTools\{position:sticky;top:0/);
   assert.match(source,/configureWithToolbar\(\.\.\.args,toolbarBottom\)/);
  });
 }
