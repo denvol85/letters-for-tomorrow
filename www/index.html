@@ -1470,7 +1470,7 @@ $('readerStage').addEventListener('pointerup',e=>{if(!readerTouch||readerTouch.i
 $('readerStage').addEventListener('pointercancel',()=>readerTouch=null);
 $('readerDialog').addEventListener('keydown',e=>{if(e.key==='ArrowRight'){e.preventDefault();turnReader(1)}else if(e.key==='ArrowLeft'){e.preventDefault();turnReader(-1)}});
 $('readerDialog').addEventListener('close',()=>{readerItems=[];readerTouch=null;$('readerPage').replaceChildren();$('readerLegacyPhotos').replaceChildren()});
-</script><script>window.LFTTrash.init();syncLabel();if(driveAutomatic&&driveConnected)queueDrive();</script><script id="app-update-script">
+</script><script id="app-update-script">
 (function(){
  const native=window.AndroidUpdates;if(!native)return;
  const panel=document.getElementById('appUpdatePanel'),version=document.getElementById('appInstalledVersion'),check=document.getElementById('checkAppUpdate'),status=document.getElementById('appUpdateStatus'),store=document.getElementById('openUpdateStore');
@@ -1500,4 +1500,4 @@ $('readerDialog').addEventListener('close',()=>{readerItems=[];readerTouch=null;
 </script><script>window.addEventListener('resize',scheduleShelfFit);
 if(typeof ResizeObserver==='function'){const shelfObserver=new ResizeObserver(scheduleShelfFit);shelfObserver.observe(document.getElementById('covers'));}
 if(document.fonts?.ready){document.fonts.ready.then(scheduleShelfFit);document.fonts.addEventListener?.('loadingdone',scheduleShelfFit);}
-scheduleShelfFit();</script></html>
+scheduleShelfFit();</script><script>window.LFTTrash.init();syncLabel();if(driveAutomatic&&driveConnected)queueDrive();</script></html>
