@@ -185,7 +185,7 @@ async function pruneDeletedLinks(){
 const linkMatches=(a,b)=>a.bookId===b.bookId&&a.letterId===b.letterId;
 function listLetterTargets(){
  normalizeSync(db);
- const targets=db.books.flatMap(b=>b.letters.map(l=>({bookId:b.sid,letterId:l.sid,bookName:b.name,title:l.title||t('Senza titolo','Untitled'),date:l.date})));
+ const targets=db.books.flatMap(b=>currentLetters(b).map(l=>({bookId:b.sid,letterId:l.sid,bookName:b.name,title:l.title||t('Senza titolo','Untitled'),date:l.date})));
  return [...new Map(targets.map(x=>[keyFor(x.bookId,x.letterId),x])).values()];
 }
 function getTarget(link){return listLetterTargets().find(x=>linkMatches(x,link))}
@@ -274,7 +274,7 @@ async function refreshEditorLinks(){
 let diaryRenderToken=0;
 async function refreshDiaryLinks(){
  const token=++diaryRenderToken,container=document.getElementById('letters');for(const n of container.querySelectorAll('.vmDiaryAudioButton'))n.remove();const b=db.books[book];if(!b)return;
- try{normalizeSync(db);await dbReady;const a=await activeAudio();if(token!==diaryRenderToken||db.books[book]!==b)return;const sections=[...container.children];b.letters.forEach((l,i)=>{const target={bookId:b.sid,letterId:l.sid,bookName:b.name,title:l.title||t('Senza titolo','Untitled'),date:l.date},count=a.filter(r=>linksOf(r).some(k=>linkMatches(k,target))).length;if(!count||!sections[i])return;const button=btn('♫ '+t('Ricordi vocali','Voice memories')+' ('+count+')',async()=>{await show(target)});button.className='vmDiaryAudioButton';button.addEventListener('click',e=>e.stopPropagation());sections[i].append(button)})}catch(e){console.warn('Voice links:',e)}
+ try{normalizeSync(db);await dbReady;const a=await activeAudio();if(token!==diaryRenderToken||db.books[book]!==b)return;const sections=[...container.children];currentLetters(b).forEach((l,i)=>{const target={bookId:b.sid,letterId:l.sid,bookName:b.name,title:l.title||t('Senza titolo','Untitled'),date:l.date},count=a.filter(r=>linksOf(r).some(k=>linkMatches(k,target))).length;if(!count||!sections[i])return;const button=btn('♫ '+t('Ricordi vocali','Voice memories')+' ('+count+')',async()=>{await show(target)});button.className='vmDiaryAudioButton';button.addEventListener('click',e=>e.stopPropagation());sections[i].append(button)})}catch(e){console.warn('Voice links:',e)}
 }
 window.LFTVoiceLinks=Object.freeze({canExportQR:()=>premium(),pruneDeletedLinks,refreshEditor:refreshEditorLinks,refreshDiary:refreshDiaryLinks,async forLetter(bookId,letterId){await dbReady;const all=await activeAudio();return all.flatMap(r=>{const link=linksOf(r).find(k=>k.bookId===bookId&&k.letterId===letterId);return link?[{id:r.id,title:displayTitle(r),created:r.created,duration:r.duration,transcript:link.includeTranscript?r.transcript||'':'',qrProtected:!!link.qrProtected,qrUrl:isPremium()?(link.qrProtected?window.LFTVoiceQR?.protectedURL(link.qrUrl)||'':window.LFTVoiceQR?.clean(link.qrUrl)||''):'',filename:r.filename,blob:r.blob}]:[]})}});
 new MutationObserver(()=>refreshEditorLinks()).observe(document.getElementById('editor'),{attributes:true,attributeFilter:['hidden']});

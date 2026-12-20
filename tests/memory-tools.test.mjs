@@ -9,6 +9,7 @@ let saved=0,ok=true;
 const context=vm.createContext({db,persist:async()=>{saved++;return ok},displayTitle:r=>r.title,assert});
 const run=code=>vm.runInContext(code,context);
 run(html.match(/^function canonicalLetterValue.*$/m)[0]);
+run(slice('function compareLetterVersions','function chooseLetterRevision'));
 run(slice('function mergePersonalizations(a,b)','function mergeSnapshot('));
 run(slice('// Local search only','let memoryMode='));
 run(html.match(/^function diaryReaderPages\(b\).*$/m)[0]);
