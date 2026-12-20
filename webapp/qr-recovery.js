@@ -57,7 +57,7 @@ async function show(){
   if(!rows.length)list.append(el('p',t('Non ci sono ancora QR con recupero Google attivo. Genera un nuovo PDF protetto e abilita il recupero.','No QR copies with Google recovery yet. Export a protected PDF and enable recovery.')));
   for(const entry of rows){
    if(!validId(entry.id)||!validId(entry.fileId))continue;
-   const box=el('details'),summary=el('summary',entry.title||t('Ricordo vocale','Voice memory')),meta=el('small',(Number.isFinite(Date.parse(entry.created))?new Date(entry.created).toLocaleString():'')+' · '+entry.fileId.slice(-8));
+   const box=el('details'),summary=el('summary',entry.title||t('Ricordo vocale','Voice memory')),meta=el('small',(Number.isFinite(Date.parse(entry.created))?formatItalianDateTime(entry.created):'')+' · '+entry.fileId.slice(-8));
    box.style.cssText='border-top:1px solid #d5d9ce;padding:12px 0';summary.style.cursor='pointer';box.append(summary,meta);
    const p=el('input'),repeat=el('input');p.type=repeat.type='password';p.autocomplete=repeat.autocomplete='new-password';p.maxLength=repeat.maxLength=1024;p.placeholder=t('Nuova password (minimo 12 caratteri)','New password (at least 12 characters)');repeat.placeholder=t('Ripeti password','Repeat password');
    for(const input of [p,repeat]){input.style.width='100%';input.style.margin='6px 0'}

@@ -5,7 +5,7 @@ const t=(it,eng)=>document.documentElement.lang==='en'?eng:it;
 const isPremium=()=>typeof commercialPremium!=='undefined'&&commercialPremium;
 let transcriptModels=new Map(), transcriptLanguages=new Map(), transcriptionMessages=new Map(), usedTranscripts=[], transcriptWorker=null, cancelTranscription=null, records=[], allRecords=[], trashEvents=[], folders=[], allFolders=[], currentFolder='all', database, busy=false, recorder, stream, timer, started=0, stopTask, urls=[];
 const max=5, limitSeconds=120;
-const locale=()=>t('it-IT','en-GB');const formatDate=value=>new Date(value).toLocaleDateString(locale());const formatTime=value=>new Date(value).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});const formatDateTime=value=>formatDate(value)+' · '+formatTime(value);
+const formatDate=value=>formatItalianDate(value),formatDateTime=value=>formatItalianDateTime(value);
 function displayTitle(r){const original=r.title||'';if(r.autoTitle===true)return t('Ricordo vocale','Voice memory')+' '+formatDateTime(r.created);if(r.autoTitle===false)return original;const d=new Date(r.created);const legacyDates=new Set(['it-IT','en-GB','en-US'].map(l=>d.toLocaleDateString(l)));if([...legacyDates].some(date=>original==='Ricordo vocale '+date||original==='Voice memory '+date))return t('Ricordo vocale','Voice memory')+' '+formatDateTime(r.created);return original}
 let selectionMode=false, selectedAudio=new Set(),bulkBusy=false;
 let letterMode=null, editorURLs=[],editorRenderToken=0, voiceRevision=0, expandedVoiceId=null, expandedVoicePane='transcript';
@@ -211,7 +211,7 @@ async function setLink(recordId,target,action,includeTranscript=false,qrUrl=unde
   if(!saved||!linksOf(saved).some(k=>linkMatches(k,target)))throw Error(t('Collegamento non visibile nella lettera. Verifica che il ricordo sia attivo.','Link not visible in the letter. Check that the recording is active.'));
  }
 }
-function targetText(k){const a=getTarget(k);return a?a.bookName+' · '+a.title+' · '+a.date:t('Lettera non presente su questo dispositivo','Letter not present on this device')}
+function targetText(k){const a=getTarget(k);return a?a.bookName+' · '+a.title+' · '+formatItalianDate(a.date):t('Lettera non presente su questo dispositivo','Letter not present on this device')}
 function qrPanel(r,k){
  const box=node('div',null,'vmQRPanel'),eligible=!window.AndroidPrint||premium(),cloud=window.LFTVoiceQR?.clean(k.qrUrl)||'',protectedLink=!!k.qrProtected,url=protectedLink?window.LFTVoiceQR?.protectedURL(cloud):cloud;box.append(node('strong',t('QR nel PDF · Premium','QR in PDF · Premium')));
  if(!eligible){box.append(node('small',t('Disponibile con Premium.','Available with Premium.')));return box}
@@ -237,7 +237,7 @@ function letterLinkPanel(r){
    const diary=node('select'),letter=node('select');diary.setAttribute('aria-label',t('Seleziona diario','Select diary'));letter.setAttribute('aria-label',t('Seleziona lettera','Select letter'));
    const unique=new Map(options.map(x=>[x.bookId,x.bookName]));diary.add(new Option(t('Seleziona diario','Select diary'),''));for(const [id,name] of unique)diary.add(new Option(name,id));
    const attach=btn(t('Collega ricordo vocale','Link voice memory'),()=>{const target=options.find(x=>keyFor(x.bookId,x.letterId)===letter.value);if(target)mutate(async()=>{await setLink(r.id,target,'add');status.textContent=t('Ricordo collegato.','Memory linked.')})});
-   function fill(){letter.replaceChildren(new Option(t('Seleziona lettera','Select letter'),''));for(const x of options.filter(x=>x.bookId===diary.value))letter.add(new Option(x.date+' · '+x.title,keyFor(x.bookId,x.letterId)));attach.disabled=true;letter.disabled=busy||!diary.value}
+   function fill(){letter.replaceChildren(new Option(t('Seleziona lettera','Select letter'),''));for(const x of options.filter(x=>x.bookId===diary.value))letter.add(new Option(formatItalianDate(x.date)+' · '+x.title,keyFor(x.bookId,x.letterId)));attach.disabled=true;letter.disabled=busy||!diary.value}
    diary.disabled=busy;diary.onchange=fill;letter.onchange=()=>attach.disabled=busy||!letter.value;fill();box.append(diary,letter,attach)
   }else if(!targets.length)box.append(node('small',t('Crea e salva una lettera prima di collegarla.','Create and save a letter before linking.')));
  }
