@@ -18,28 +18,11 @@ function commands(value){let v=value;const rules=lang.value==='it-IT'?[[/\ba cap
 function paint(q,partial=''){
  if(!valid(q))return;const idx=blocks.indexOf(q.block),node=el('typedOverlay').querySelector('[data-block-index="'+idx+'"]');if(!node)return;node.textContent=q.block.text;if(partial){const span=document.createElement('span');span.className='dictationInterim';span.textContent=join(q.block.text,partial).slice(q.block.text.length);node.append(span)}
 }
-function fits(b,text){
- const layer=el('typedOverlay'),r=layer.getBoundingClientRect();if(!r.width||!r.height)return true;
- const node=blockNode({...b,text});node.style.visibility='hidden';node.style.pointerEvents='none';node.style.height='auto';layer.append(node);
- const height=node.getBoundingClientRect().height;node.remove();return b.y/100*r.height+height+(b.aligned?textGridOffset(b.size)/100*r.width:0)<=r.height+1
-}
 function commit(q,value){
- if(!valid(q)||!value)return;let rest=commands(value);if(!rest)return;
- if(rest==='\n'&&fits(q.block,q.block.text+'\n')){q.block.text+='\n';paint(q);autoSave();return}if(rest==='\n'){collectPages();pages.push('');page=pages.length-1;loadPage();setInlineText(true);const next={...q.block,page,x:5,y:0,width:90,text:'',aligned:true};blocks.push(next);selected=blocks.length-1;q.block=next;drawBlocks();autoSave();return}
- let text=join(q.block.text,rest);
- if(fits(q.block,text)){q.block.text=text;paint(q);autoSave();return}
- // Preserve the entire final phrase: move overflow to a new page appended to the letter.
- let words=rest.match(/\S+\s*/g)||[rest],guard=0;
- while(words.length&&guard++<200){
-  let low=0,high=words.length;while(low<high){let mid=Math.ceil((low+high)/2);if(fits(q.block,join(q.block.text,words.slice(0,mid).join(''))))low=mid;else high=mid-1}
-  if(low){q.block.text=join(q.block.text,words.splice(0,low).join('').trimEnd());paint(q)}
-  if(!words.length)break;
-  collectPages();pages.push('');page=pages.length-1;loadPage();setInlineText(true);
-  const old=q.block;const next={...old,page,x:5,y:0,width:90,text:'',aligned:true};blocks.push(next);selected=blocks.length-1;q.block=next;drawBlocks();
-  if(!fits(next,words[0])){next.text=words.splice(0,1)[0].trimEnd();paint(q)}
- }
- if(words.length){q.block.text=join(q.block.text,words.join(''));paint(q)}
- autoSave();state(t('Ti sto ascoltando… · Nuova pagina','Listening… · New page'))
+ if(!valid(q)||!value)return;const rest=commands(value);if(!rest)return;
+ const text=rest==='\n'?q.block.text+'\n':join(q.block.text,rest);
+ const prior=q.block;q.block=paginateEditorBlock(q.block,text,false);
+ paint(q);autoSave();if(q.block!==prior)state(t('Ti sto ascoltando… · Nuova pagina','Listening… · New page'))
 }
 function finish(q,message){
  if(q!==session)return;clearTimeout(q.timeout);paint(q);session=null;setInlineText(false);drawBlocks();state(message||t('Dettatura terminata. Tocca per modificare o trascina il testo.','Dictation finished. Tap to edit or drag the text.'));if(q.block?.text)autoSave()
@@ -76,7 +59,7 @@ function start(){
 tool.onclick=()=>{if(session){requestStop();return}if(bar.hidden){state(t('Scegli la lingua e premi Inizia.','Choose a language and press Start.'));start()}else start()};
 stop.onclick=()=>session?requestStop():start();floatingStop.onclick=()=>requestStop();
 // Scrolling the sheet or toolbar must not cancel speech. Stop only on deliberate editor changes.
-document.addEventListener('click',e=>{if(!session)return;if(e.target.closest('#dictateTool,#dictationBar,#dictationFloatingStop'))return;if(e.target.closest('#scrollTool')){e.preventDefault();e.stopImmediatePropagation();return}if(e.target.closest('#compactTools button,#inlineOptions button,#editorTop button,#prevPage,#nextPage,#addPage,#deletePage,#save,#deleteLetter,#backScreen,#vmLetterAudio button'))requestStop(true)},true);
+document.addEventListener('click',e=>{if(!session)return;if(e.target.closest('#dictateTool,#dictationBar,#dictationFloatingStop'))return;if(e.target.closest('#scrollTool')){e.preventDefault();e.stopImmediatePropagation();return}if(e.target.closest('#compactTools button,#inlineOptions button,#editorTop button,#prevPage,#nextPage,#continuePage,#addPage,#deletePage,#save,#deleteLetter,#backScreen,#vmLetterAudio button'))requestStop(true)},true);
 for(const event of ['input','change'])document.addEventListener(event,e=>{if(session&&e.target.closest('#inlineOptions,#title,#date'))requestStop(true)},true);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)requestStop(true)});
 window.LFTDictation=Object.freeze({active:()=>!!session,stopNow:()=>requestStop(true)});
