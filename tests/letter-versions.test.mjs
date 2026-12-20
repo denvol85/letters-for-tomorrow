@@ -58,6 +58,23 @@ for(const file of files){
   const versions=[make('old',5,{updatedAt:1}),make('new',4,{updatedAt:2}),make('legacy',4)];
   assert.equal(api.currentLetters({letters:versions})[0].rev,api.currentLetters({letters:[...versions].reverse()})[0].rev);
  });
+ test(file+' dated edits converge to latest without creating extra versions, even for page deletion',()=>{
+  const t=Date.parse('2026-12-20T21:00:00+01:00'),old=make('old',5,{updatedAt:t}),latest=make('latest',4,{updatedAt:t+5*60*1000});
+  const middle=make('middle',6,{updatedAt:t+2*60*1000,pages:['different','2','3','4','5','6']});
+  const wrap=letters=>({books:[{sid:'diary',name:'Isabel',letters}]});
+  for(const order of [[old,latest,middle],[latest,middle,old],[middle,old,latest],[old,middle,latest]]){
+   let result=wrap([order[0]]);for(const l of [...order.slice(1),old,middle])result=api.mergeSnapshot(result,wrap([l])).result;
+   const letters=result.books[0].letters;assert.equal(letters.length,1);assert.equal(letters[0].rev,'latest');assert.equal(letters[0].pages.length,4);assert.ok(!letters[0].revisionHistory);assert.equal(letters[0].updatedAt,latest.updatedAt);
+  }
+  const longer=make('longer',6,{updatedAt:t+10*60*1000,pages:['new','2','3','4','5','6']});
+  const merged=api.combineLetterRevisions([latest,longer,old]);assert.equal(merged.length,1);assert.equal(merged[0].rev,'longer');assert.ok(!merged[0].revisionHistory);
+ });
+ test(file+' equal or missing edit times preserve divergent content for review',()=>{
+  const a=make('a',4,{updatedAt:100}),b=make('b',5,{updatedAt:100,pages:['changed','2','3','4','5']});
+  assert.equal(api.combineLetterRevisions([a,b]).length,2);
+  assert.equal(api.combineLetterRevisions([a,{...b,updatedAt:0}]).length,2);
+  const other=make('c',4,{sid:'unrelated',updatedAt:200});assert.equal(api.combineLetterRevisions([a,other]).length,2);
+ });
  test(file+' conflict control stays visible and archived copies merge across devices',()=>{
   const four=make('four',4),five=make('five',5,{pages:['different','2','3','4','5']});const picked=api.chooseLetterRevision([four,five],five,100,'picked');
   const copy={...picked};delete copy.revisionHistory;const merged=api.combineLetterRevisions([copy,picked]);
