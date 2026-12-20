@@ -6,11 +6,11 @@ import {webcrypto} from 'node:crypto';
 const files=['www/index.html',...(existsSync('webapp/index.html')?['webapp/index.html']:[])];
 for(const file of files){
  const source=readFileSync(file,'utf8');
- const core=source.slice(source.indexOf('function syncHash('),source.indexOf('function mergePersonalizations('));
+ const core=source.slice(source.indexOf('function syncHash('),source.indexOf('let letterVersionsDialog='));
  const trash=readFileSync(file.replace('index.html','trash-guide.js'),'utf8');
  const env=vm.createContext({crypto:webcrypto,window:{},Date,console});
  vm.runInContext(core+'\n'+trash,env);
- const api=vm.runInContext('({currentLetters,activeLetterVersions,chooseLetterRevision,combineLetterRevisions,assignLetterRevision,trash:window.LFTTrash})',env);
+ const api=vm.runInContext('({currentLetters,activeLetterVersions,chooseLetterRevision,combineLetterRevisions,assignLetterRevision,deletePreviousRevision,mergeSnapshot,applyRevisionDeletions,trash:window.LFTTrash})',env);
  const json=x=>JSON.parse(JSON.stringify(x));
  const make=(rev,count,overrides={})=>({sid:'letter-isabel',rev,parents:[],title:"L'inizio, la casa di babbo Natale",date:'2026-12-20',paper:0,ink:'',body:'',pages:Array.from({length:count},(_,i)=>'data:image/png;base64,page'+i),photos:[],photoLayout:[],textBlocks:[],...overrides});
  test(file+' legacy conflict produces one entry and keeps five pages by default',()=>{
@@ -64,5 +64,44 @@ for(const file of files){
   assert.equal(merged[0].revisionHistory.length,1);
   assert.match(source,/#letters section button\.letter-versions\{display:inline-flex!important/);
   assert.match(source,/Controlla versioni/);
+ });
+ test(file+' deleting only a previous version preserves the current letter across both sync directions',()=>{
+  const four=make('four',4),five=make('five',5,{pages:['different','2','3','4','5']});
+  const picked=api.chooseLetterRevision([four,five],five,100,'picked');
+  const stale={books:[{sid:'diary',name:'Isabel',letters:[four,picked]}]};
+  const d=json(stale);d.books[0].letters=[json(picked)];const current=json(picked);delete current.revisionHistory;
+  assert.equal(api.deletePreviousRevision(d,'diary',picked.sid,picked.rev,picked.rev),false);
+  assert.equal(api.deletePreviousRevision(d,'diary',picked.sid,'four','old-current'),false);
+  assert.equal(api.deletePreviousRevision(d,'diary',picked.sid,'four',picked.rev),true);
+  assert.deepEqual(json(d.books[0].letters),[current]);
+  assert.equal(d.revisionDeletions.length,1);
+  for(const [a,b] of [[d,stale],[stale,d]]){
+   const merged=api.mergeSnapshot(a,b).result;
+   assert.equal(merged.books[0].letters.length,1);
+   assert.deepEqual(json(merged.books[0].letters[0]),current);
+   assert.equal(merged.revisionDeletions.length,1);
+   const other={books:[{sid:'other-diary',name:'Other',letters:[four]}]};
+   assert.equal(api.mergeSnapshot(merged,other).result.books.find(b=>b.sid==='other-diary').letters[0].rev,'four');
+   const edited={...current,pages:[...current.pages,'new page']};api.assignLetterRevision(edited,current);
+   const after=api.mergeSnapshot(merged,{books:[{sid:'diary',name:'Isabel',letters:[edited]}]}).result.books[0].letters;
+   assert.equal(after[0].pages.length,6);assert.ok(!after[0].revisionHistory?.some(l=>l.rev==='four'));
+  }
+ });
+ test(file+' stale trash cannot revive a deleted archived version',()=>{
+  const four=make('four',4),five=make('five',5,{pages:['different','2','3','4','5']});
+  const picked=api.chooseLetterRevision([four,five],five,100,'picked');
+  const original={books:[{sid:'diary',name:'Isabel',letters:[picked]}]};
+  const d=json(original);assert.ok(api.deletePreviousRevision(d,'diary',picked.sid,'four',picked.rev));
+  for(const kind of ['book','letter']){
+   const stale=json(original),b=stale.books[0],now=Date.now();
+   if(kind==='book')api.trash.removeBook(stale,b,now);else api.trash.removeLetter(stale,b,b.letters[0],now);
+   const merged=api.mergeSnapshot(d,stale).result;
+   api.trash.restore(merged,kind,kind==='book'?b.sid:picked.sid,now+1);
+   const l=merged.books[0].letters[0];assert.equal(l.rev,picked.rev);assert.equal(l.pages.length,5);assert.ok(!l.revisionHistory);
+  }
+  assert.match(source,/if\(versions.length===1&&l.rev!==current.rev\)/);
+  assert.match(source,/Elimina questa versione/);
+  assert.match(source,/#compactTools,#editor:fullscreen #compactTools\{position:sticky;top:0/);
+  assert.match(source,/configureWithToolbar\(\.\.\.args,toolbarBottom\)/);
  });
 }

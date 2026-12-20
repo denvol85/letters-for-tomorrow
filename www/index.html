@@ -237,6 +237,9 @@ body[data-screen="library"] #vmHome .vmHomeOpen:before{content:"▷";font:22px G
 @keyframes reader-turn-next{from{transform:rotateY(-34deg);opacity:.5;filter:brightness(.86)}to{transform:rotateY(0);opacity:1;filter:brightness(1)}}
 @keyframes reader-turn-prev{from{transform:rotateY(34deg);opacity:.5;filter:brightness(.86)}to{transform:rotateY(0);opacity:1;filter:brightness(1)}}
 @media(prefers-reduced-motion:reduce){#readerPage.page-turn-next,#readerPage.page-turn-prev{animation:none}}
+
+/* Keep both rows of editor tools visible throughout the letter, without covering controls with ink. */
+body[data-screen="editor"] #compactTools,#editor:fullscreen #compactTools{position:sticky;top:0;top:env(safe-area-inset-top,0px);z-index:25;background:#f8f3e9;padding:5px 0;box-shadow:0 4px 6px #414b4012;}
 </style><main><header id="libraryHero"><div class="libraryBrand"><img src="icon.svg" alt=""><h1>Letters for<br>Tomorrow</h1></div><p class="libraryTagline"><span data-tool-it="Ricordi di oggi, tesori di domani" data-tool-en="Memories today, treasures tomorrow">Ricordi di oggi, tesori di domani</span></p><div class="home-util"><button id="homeMemorySearch" type="button"><span aria-hidden="true">⌕</span><span data-tool-it="Cerca ricordi" data-tool-en="Search memories">Cerca ricordi</span></button><button id="homeMemoryCalendar" type="button"><span aria-hidden="true">▦</span><span data-tool-it="Calendario" data-tool-en="Calendar">Calendario</span></button><button id="homeSettings" type="button" aria-label="Impostazioni" title="Impostazioni"><span aria-hidden="true">⚙</span><span data-tool-it="Impostazioni" data-tool-en="Settings">Impostazioni</span></button></div></header><nav id="navigation" class="controls"><button id="backScreen" hidden>←</button><strong id="screenTitle"></strong></nav><div id="homeControls" class="controls"><button id="lang">English / Italiano</button><button id="newbook"></button><select id="books"></select><button id="newletter"></button><button id="settingsToggle">⚙</button></div><div id="settingsPanel" hidden><h3 data-tool-it="Generale" data-tool-en="General">Generale</h3><div class="settings-group"><button id="settingsLanguage">Italiano / English</button><button id="lockToggle">🔒 Protezione / Lock</button><div id="appUpdatePanel" hidden><p id="appInstalledVersion" style="font-size:.9em;color:#68765c"></p><button id="checkAppUpdate" type="button" data-tool-it="Controlla aggiornamenti" data-tool-en="Check for updates">Controlla aggiornamenti</button><p id="appUpdateStatus" role="status" aria-live="polite" hidden></p><button id="openUpdateStore" type="button" data-tool-it="Apri Google Play" data-tool-en="Open Google Play" hidden>Apri Google Play</button></div></div><h3 data-tool-it="Premium" data-tool-en="Premium">Premium</h3><div class="settings-group"><p id="premiumStatus" role="status"></p><button id="premiumBuy" data-tool-it="Sblocca Premium" data-tool-en="Unlock Premium">Sblocca Premium</button><button id="premiumRestore" data-tool-it="Ripristina acquisto" data-tool-en="Restore purchase">Ripristina acquisto</button><button id="refreshBilling" data-tool-it="Riprova disponibilità Premium" data-tool-en="Retry Premium availability" hidden>Riprova disponibilità Premium</button><p id="premiumFeedback" role="status" aria-live="polite" hidden></p><button id="adPrivacyOptions" data-tool-it="Preferenze privacy pubblicitaria" data-tool-en="Advertising privacy choices" hidden style="display:none">Preferenze privacy pubblicitaria</button><p id="adPrivacyStatus" role="status" hidden></p></div><h3 data-tool-it="Google Drive" data-tool-en="Google Drive">Google Drive</h3><div class="settings-group"><button id="driveConnect">Collega Google Drive</button><button id="driveSync">Sincronizza adesso</button><button id="mergeDevices" data-tool-it="Unisci lettere da altri dispositivi" data-tool-en="Merge letters from other devices">Unisci lettere da altri dispositivi</button><button id="autoSyncToggle" hidden></button><p id="autoSyncStatus" role="status"></p><button id="driveAuto">Backup automatico</button><button id="driveRestore">Ripristina da Google Drive</button><button id="driveRecovery" hidden>Recupero tramite Google</button><button id="qrRecovery" data-tool-it="Recupera password QR" data-tool-en="Recover QR password" hidden>Recupera password QR</button><button id="driveChangePassword" hidden>Cambia password backup e sincronizzazione</button><button id="driveUpdatePassword" hidden>Aggiorna password su questo dispositivo</button><p id="drivePasswordStatus" role="status" hidden></p><button id="driveDisconnect">Scollega Drive</button><button id="driveBackup">Salva backup su Google Drive</button><p id="driveAccountLabel" hidden style="font-size:.92em;overflow-wrap:anywhere"></p><p id="driveStatus" role="status"></p><p id="driveHelp"></p><p id="drivePasswordAdvice" hidden style="font-size:.92em;line-height:1.5;border-left:3px solid #68765c;padding:8px 10px;background:#eef0e7;color:#414b40;border-radius:4px"></p><p id="lastDrive"></p><p id="driveProgress" role="status" style="font-weight:600;padding:10px 0"></p></div><h3 data-tool-it="Backup locale" data-tool-en="Local backup">Backup locale</h3><div class="settings-group"><button id="backup"></button><button id="restore"></button></div><input id="import" type="file" hidden><h3 data-tool-it="Diario" data-tool-en="Diary">Diario</h3><div class="settings-group"><button id="pdf">PDF</button><button id="coverColor">Copertina / Cover</button></div><h3 data-tool-it="Informazioni" data-tool-en="Information">Informazioni</h3><div class="settings-group"><button id="trashOpen" data-tool-it="Cestino" data-tool-en="Trash">Cestino</button><button id="guide" data-tool-it="Guida all’utilizzo" data-tool-en="User guide">Guida all’utilizzo</button><button id="privacyInfo" data-tool-it="Privacy" data-tool-en="Privacy">Privacy</button></div><p style="text-align:center">Letters for Tomorrow<br><i data-tool-it="Ricordi di oggi, tesori di domani." data-tool-en="Memories today, treasures tomorrow.">Memories today, treasures tomorrow.</i></p></div><section id="createDiary" hidden><h2 id="createHeading">Nuovo diario</h2><input id="diaryName" type="text" placeholder="Nome del diario"><textarea id="dedication" placeholder="Dedica / Dedication" style="min-height:70px"></textarea><label><span data-tool-it="Colore" data-tool-en="Colour">Colore</span> <input id="diaryColor" type="color" value="#a3b18a"></label><label><span data-tool-it="Foto copertina" data-tool-en="Cover photo">Foto copertina</span> <input id="diaryPhoto" type="file" accept="image/*"></label><img id="coverPreview" hidden style="max-height:180px;border-radius:8px"><label data-tool-it="Anteprima copertina" data-tool-en="Cover preview">Anteprima copertina</label><div id="liveCover"></div><details class="design-details"><summary><span data-tool-it="Modelli di copertina" data-tool-en="Cover templates">Modelli di copertina</span></summary><div id="coverTemplates"><button type="button" class="cover-template" data-template="vintage"><span class="cover-template-preview" style="--template-bg:#d6bd94;--template-ink:#6a4930" aria-hidden="true"><i></i><b>Aa</b><em>♡</em></span><span data-tool-it="Vintage" data-tool-en="Vintage">Vintage</span></button><button type="button" class="cover-template" data-template="romantic"><span class="cover-template-preview" style="--template-bg:#eacccd;--template-ink:#914d62" aria-hidden="true"><i></i><b>Aa</b><em>♡</em></span><span data-tool-it="Romantico" data-tool-en="Romantic">Romantico</span></button><button type="button" class="cover-template" data-template="botanical"><span class="cover-template-preview" style="--template-bg:#d7dfc7;--template-ink:#52664a" aria-hidden="true"><i></i><b>Aa</b><em>♡</em></span><span data-tool-it="Botanico" data-tool-en="Botanical">Botanico</span></button><button type="button" class="cover-template" data-template="minimal"><span class="cover-template-preview" style="--template-bg:#e8e5de;--template-ink:#404843" aria-hidden="true"><i></i><b>Aa</b><em>♡</em></span><span data-tool-it="Minimalista" data-tool-en="Minimal">Minimalista</span></button></div><p class="design-note"><span data-tool-it="Scegli un modello; la fotografia e i contenuti restano invariati." data-tool-en="Choose a template; your photo and contents stay unchanged.">Scegli un modello; la fotografia e i contenuti restano invariati.</span></p></details><div id="coverDesignControls">
 <label><span data-tool-it="Stile fotografia" data-tool-en="Photo style">Stile fotografia</span><select id="coverPhotoMode"><option value="full" data-tool-it="A tutta copertina" data-tool-en="Full cover">A tutta copertina</option><option value="frame" data-tool-it="Foto con cornice" data-tool-en="Framed photo">Foto con cornice</option><option value="polaroid" data-tool-it="Polaroid inclinata" data-tool-en="Tilted Polaroid">Polaroid inclinata</option></select></label>
 <div id="coverPhotoAdjustments" hidden><p data-tool-it="Trascina la foto nell’anteprima. Usa ↘ per ridimensionarla e ↻ per ruotarla, oppure i cursori." data-tool-en="Drag the photo in the preview. Use ↘ to resize and ↻ to rotate, or use the sliders.">Trascina la foto nell’anteprima. Usa ↘ per ridimensionarla e ↻ per ruotarla, oppure i cursori.</p>
@@ -273,7 +276,7 @@ body[data-screen="library"] #vmHome .vmHomeOpen:before{content:"▷";font:22px G
   <header><span id="privacyTitle">Privacy</span><button type="button" id="privacyClose" autofocus>Chiudi</button></header>
   <iframe id="privacyFrame" title="Informativa sulla privacy" referrerpolicy="no-referrer"></iframe>
 </dialog>
-<script src="trash-guide.js?v=13"></script>
+<script src="trash-guide.js?v=14"></script>
 <script>
 const $=id=>document.getElementById(id);
 // User-visible dates always use the Italian day/month/year order; stored dates remain ISO.
@@ -975,7 +978,37 @@ async function sendDrive(){
 }function queueDrive(delay=60000){if(window.LFTQrRecovery?.active()||window.LFTTrash.active()||!cloudAllowed()||!driveAutomatic||!driveConnected||driveSending||mergeBusy||syncBusy||diaryExportBusy||window.LFTRecovery?.active()||!driveDirty)return;clearTimeout(driveTimer);driveTimer=setTimeout(()=>{driveTimer=null;sendDrive()},delay)}window.scheduleDrive=()=>{markDriveDirty(true);driveProgress();queueDrive()};setInterval(()=>{if(!document.hidden&&driveAutomatic&&driveConnected&&driveDirty&&!driveSending&&!driveTimer&&drivePassword)queueDrive(60000)},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)queueDrive(60000)});window.addEventListener('online',()=>queueDrive(60000));let mergeBusy=false;
 function syncHash(v){let a=2166136261,b=5381;for(let i=0;i<v.length;i++){a=Math.imul(a^v.charCodeAt(i),16777619);b=Math.imul(b,33)^v.charCodeAt(i)}return (a>>>0).toString(16)+'-'+(b>>>0).toString(16)}
 function letterContent(l){let {sid,rev,parents,updatedAt,revisionHistory,...rest}=l;return JSON.stringify(rest)}
-function normalizeSync(d){d.deletedBooks=d.deletedBooks||[];d.deletedLetters=d.deletedLetters||{};for(let b of d.books){b.sid=b.sid||'legacy-book-'+syncHash(JSON.stringify([b.name,b.dedication||'']));for(let l of b.letters){l.sid=l.sid||'legacy-letter-'+syncHash(JSON.stringify([b.sid,l.title||'',l.date]));l.rev=l.rev||syncHash(letterContent(l));l.parents=l.parents||[]}}return d}
+function normalizeSync(d){d.deletedBooks=d.deletedBooks||[];d.deletedLetters=d.deletedLetters||{};for(let b of d.books){b.sid=b.sid||'legacy-book-'+syncHash(JSON.stringify([b.name,b.dedication||'']));for(let l of b.letters){l.sid=l.sid||'legacy-letter-'+syncHash(JSON.stringify([b.sid,l.title||'',l.date]));l.rev=l.rev||syncHash(letterContent(l));l.parents=l.parents||[]}}return applyRevisionDeletions(d)}
+
+ // A version deletion is scoped to the diary, letter and exact revision, never the whole letter.
+function revisionDeletionKey(bookId,sid,rev){return JSON.stringify([bookId,sid,rev])}
+function mergeRevisionDeletions(a,b){
+ const map=new Map(),valid=x=>typeof x==='string'&&x.length>0&&x.length<=512;
+ for(const entry of [...(Array.isArray(a)?a:[]),...(Array.isArray(b)?b:[])])if(entry&&valid(entry.bookId)&&valid(entry.sid)&&valid(entry.rev)){
+  const {bookId,sid,rev}=entry;map.set(revisionDeletionKey(bookId,sid,rev),{bookId,sid,rev});
+ }
+ return [...map.entries()].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([,entry])=>entry);
+}
+function applyRevisionDeletions(d){
+ const deletions=mergeRevisionDeletions(d.revisionDeletions,[]);if(!deletions.length)return d;
+ d.revisionDeletions=deletions;const keys=new Set(deletions.map(e=>revisionDeletionKey(e.bookId,e.sid,e.rev)));
+ const prune=(bookId,letters)=>letters.filter(l=>!keys.has(revisionDeletionKey(bookId,l.sid,l.rev))).map(l=>{
+  if(Array.isArray(l.revisionHistory)){l.revisionHistory=l.revisionHistory.filter(x=>x&&!keys.has(revisionDeletionKey(bookId,x.sid,x.rev)));if(!l.revisionHistory.length)delete l.revisionHistory}
+  return l;
+ });
+ for(const b of d.books||[])b.letters=prune(b.sid,b.letters);
+ for(const e of Array.isArray(d.trashEvents)?d.trashEvents:[]){
+  if(e?.kind==='book'&&Array.isArray(e.data?.letters))e.data.letters=prune(e.id,e.data.letters);
+  if(e?.kind==='letter'&&Array.isArray(e.data))e.data=prune(e.bookId,e.data);
+ }
+ return d;
+}
+function deletePreviousRevision(d,bookId,sid,rev,expectedCurrentRev){
+ const b=d.books.find(b=>b.sid===bookId),versions=activeLetterVersions(b,sid);
+ // Resolve any live conflict first: deleting a history entry cannot remove the active letter.
+ if(versions.length!==1||versions[0].rev!==expectedCurrentRev||rev===expectedCurrentRev||!revisionCopies(versions[0]).some(l=>l.rev===rev))return false;
+ d.revisionDeletions=mergeRevisionDeletions(d.revisionDeletions,[{bookId,sid,rev}]);applyRevisionDeletions(d);return true;
+}
 
 function canonicalLetterValue(v){if(Array.isArray(v))return v.map(canonicalLetterValue);if(v&&typeof v==='object')return Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonicalLetterValue(v[k])]));return v}
 function contentKey(l){return JSON.stringify(canonicalLetterValue(JSON.parse(letterContent(l))))}
@@ -1078,11 +1111,12 @@ async function savePersonalization(kind,record){
 }
 function mergeSnapshot(local,remote){
  let result=normalizeSync(JSON.parse(JSON.stringify(local))),incoming=normalizeSync(JSON.parse(JSON.stringify(remote))),added=0;
+ const deletions=mergeRevisionDeletions(result.revisionDeletions,incoming.revisionDeletions);if(deletions.length){result.revisionDeletions=deletions;incoming.revisionDeletions=deletions;applyRevisionDeletions(result);applyRevisionDeletions(incoming)}
  result.trashEvents=window.LFTTrash.mergeEvents(result.trashEvents,incoming.trashEvents);const preferences=mergePersonalizations(result.personalizations,incoming.personalizations);if(preferences)result.personalizations=preferences;
  result.deletedBooks=[...new Set([...result.deletedBooks,...incoming.deletedBooks])];result.books=result.books.filter(b=>!result.deletedBooks.includes(b.sid));for(let [id,revs] of Object.entries(incoming.deletedLetters))result.deletedLetters[id]=[...new Set([...(result.deletedLetters[id]||[]),...revs])];
  for(let rb of incoming.books){if(result.deletedBooks.includes(rb.sid))continue;let b=result.books.find(x=>x.sid===rb.sid);if(!b){b={...rb,letters:[]};result.books.push(b)}else if((rb.coverUpdated||0)>(b.coverUpdated||0)){for(let k of ['name','color','cover','dedication','coverStyle','coverUpdated'])b[k]=rb[k]}
  for(let l of rb.letters){if(!b.letters.some(x=>x.sid===l.sid&&x.rev===l.rev))added++;b.letters.push(l)}}
- for(let b of result.books)b.letters=combineLetterRevisions(b.letters,result.deletedLetters);
+ applyRevisionDeletions(result);for(let b of result.books)b.letters=combineLetterRevisions(b.letters,result.deletedLetters);
  window.LFTTrash.project(result);return {result,added};
 }
 let letterVersionsDialog=null;
@@ -1093,7 +1127,7 @@ function showLetterVersions(sid){
  for(const l of versions.flatMap(revisionCopies))if(!all.has(l.rev))all.set(l.rev,l);
  const d=document.createElement('dialog');letterVersionsDialog=d;d.style.cssText='width:min(94vw,560px);max-height:85dvh;overflow:auto;background:#fffaf4;color:#414b40;border:1px solid #c9c8b9;border-radius:16px;padding:18px';
  const title=document.createElement('h2');title.textContent=en?'Letter versions':'Versioni della lettera';d.append(title);
- const note=document.createElement('p');note.textContent=en?'Only the current version appears in the diary and PDF. Review any other version and keep the one you want. Previous copies remain recoverable here.':'Nel diario e nel PDF appare solo la versione attuale. Controlla le altre e scegli quella da mantenere. Le copie precedenti restano recuperabili qui.';d.append(note);
+ const note=document.createElement('p');note.textContent=en?'Only the current version appears in the diary and PDF. Review any other version and keep the one you want. Previous copies remain recoverable here unless you explicitly delete them.':'Nel diario e nel PDF appare solo la versione attuale. Controlla le altre e scegli quella da mantenere. Le copie precedenti restano recuperabili qui, salvo eliminazione esplicita.';d.append(note);
  for(const l of all.values()){
   const row=document.createElement('section'),heading=document.createElement('strong'),meta=document.createElement('small'),details=document.createElement('details'),summary=document.createElement('summary'),preview=document.createElement('div'),keep=document.createElement('button');
   row.style.cssText='border-top:1px solid #d5d9ce;padding:12px 0';heading.textContent=l.title||(en?'Untitled':'Senza titolo');meta.style.display='block';
@@ -1101,11 +1135,25 @@ function showLetterVersions(sid){
   meta.textContent=state+' · '+(l.pages?.length||1)+(en?' pages':' pagine')+(l.updatedAt?' · '+formatItalianDateTime(l.updatedAt):'');
   summary.textContent=en?'Preview pages':'Visualizza pagine';details.append(summary,preview);details.addEventListener('toggle',()=>{if(details.open&&!preview.hasChildNodes())renderPrintedPages(preview,l)});
   keep.type='button';keep.textContent=l.rev===current.rev?(en?'Keep this version':'Mantieni questa versione'):(en?'Use this version':'Usa questa versione');keep.disabled=versions.length===1&&l.rev===current.rev;keep.onclick=async()=>{if(await resolveLetterConflict(sid,l.rev))d.close()};
-  row.append(heading,meta,details,keep);d.append(row);
+  row.append(heading,meta,details,keep);
+  if(versions.length===1&&l.rev!==current.rev){
+   const removeVersion=document.createElement('button');removeVersion.type='button';removeVersion.style.cssText='color:#9a3934;border:1px solid #cfa8a1;background:#fff8f5';removeVersion.textContent=en?'Delete this version':'Elimina questa versione';
+   removeVersion.onclick=async()=>{removeVersion.disabled=true;try{if(await deletePreviousLetterVersion(b.sid,sid,l.rev,current.rev,l.pages?.length||1))d.close()}finally{removeVersion.disabled=false}};row.append(removeVersion);
+  }
+  d.append(row);
  }
  const close=document.createElement('button'),remove=document.createElement('button');close.type=remove.type='button';close.textContent=en?'Close':'Chiudi';close.onclick=()=>d.close();
  remove.textContent=en?'Move entire letter to Trash':'Sposta intera lettera nel cestino';remove.onclick=async()=>{if(!confirm(en?'Move every version of this letter to Trash?':'Spostare tutte le versioni di questa lettera nel cestino?'))return;d.close();const l=activeLetterVersions(db.books[book],sid)[0];if(l)await deleteListedLetter(l,true)};
  d.append(close,remove);document.body.append(d);d.addEventListener('close',()=>{d.remove();if(letterVersionsDialog===d)letterVersionsDialog=null},{once:true});d.showModal();
+}
+async function deletePreviousLetterVersion(bookId,sid,rev,currentRev,pageCount){
+ if(syncBusy||mergeBusy||driveSending){alert(en?'Wait for synchronization to finish.':'Attendi il completamento della sincronizzazione.');return false}
+ if(!confirm(en?'Permanently delete only this previous version ('+pageCount+' pages)? The current letter stays unchanged. Deletion syncs to your updated devices.':'Eliminare definitivamente solo questa versione precedente ('+pageCount+' pagine)? La lettera attuale resterà intatta. L’eliminazione si sincronizzerà sui dispositivi aggiornati.'))return false;
+ if(!await flushSave())return false;
+ if(syncBusy||mergeBusy||driveSending)return false;
+ const old=JSON.parse(JSON.stringify(db));
+ if(!deletePreviousRevision(db,bookId,sid,rev,currentRev)){alert(en?'The letter has changed. Reopen version history.':'La lettera è cambiata. Riapri Versioni precedenti.');return false}
+ if(!await persist()){db=old;return false}render();return true;
 }
 async function resolveLetterConflict(sid,rev){
  if(syncBusy||mergeBusy||driveSending){alert(en?'Wait for synchronization to finish.':'Attendi il completamento della sincronizzazione.');return false}
@@ -1250,8 +1298,9 @@ let zoom=1,pinchStart=null;const sheet=$('sheet'),zoomBar=document.createElement
  function configureNative(){
  let owner=[book,edit,page].join(':');if(owner!==nativeOwner){nativeOwner=owner;nativeGeneration++}
  let r=c.getBoundingClientRect(),cs=getComputedStyle(c),sx=r.width/c.offsetWidth||1,sy=r.height/c.offsetHeight||1,bl=parseFloat(cs.borderLeftWidth)||0,bt=parseFloat(cs.borderTopWidth)||0,br=parseFloat(cs.borderRightWidth)||0,bb=parseFloat(cs.borderBottomWidth)||0; r={left:r.left+bl*sx,top:r.top+bt*sy,width:r.width-(bl+br)*sx,height:r.height-(bt+bb)*sy};let enabled=nativeEnabled&&!$('editor').hidden&&!scrollMode&&!eraser&&!dragMode&&!inkMoving&&!textMoving&&!inlineTextMode&&c.style.pointerEvents!=='none'&&!document.hidden&&!document.querySelector('dialog[open]');
- let args=[enabled,r.left,r.top,r.width,r.height,window.innerWidth,$('color').value,normalizedPenWidth(),true,nativeGeneration],sig=JSON.stringify(args);
- if(sig!==nativeConfig){nativeConfig=sig;window.AndroidInk.configure(...args)}
+ let toolbarBottom=$('compactTools').getBoundingClientRect().bottom;
+ let args=[enabled,r.left,r.top,r.width,r.height,window.innerWidth,$('color').value,normalizedPenWidth(),true,nativeGeneration],sig=JSON.stringify([...args,toolbarBottom]);
+ if(sig!==nativeConfig){nativeConfig=sig;if(typeof window.AndroidInk.configureWithToolbar==='function')window.AndroidInk.configureWithToolbar(...args,toolbarBottom);else{args[0]=args[0]&&toolbarBottom<=r.top;window.AndroidInk.configure(...args)}}
  }
  window.commitNativeBatch=(generation,batch,sequence)=>{
  if(generation===nativeGeneration&&(drawing||inkGesture)){setTimeout(()=>window.commitNativeBatch(generation,batch,sequence),35);return}
@@ -1260,7 +1309,7 @@ let zoom=1,pinchStart=null;const sheet=$('sheet'),zoomBar=document.createElement
  for(let points of batch){for(let i=0;i<points.length;i++){let [x,y,w]=points[i];ctx.lineWidth=w||normalizedPenWidth();if(i){ctx.beginPath();ctx.moveTo(points[i-1][0],points[i-1][1]);ctx.lineTo(x,y);ctx.stroke()}ctx.beginPath();ctx.arc(x,y,ctx.lineWidth/2,0,Math.PI*2);ctx.fill()}}autoSave();
  }finally{requestAnimationFrame(()=>requestAnimationFrame(()=>{window.AndroidInk.acknowledge(generation,sequence);nativeConfig='';configureNative()}))}
  };
- document.addEventListener('click',()=>requestAnimationFrame(configureNative));document.addEventListener('input',configureNative);window.addEventListener('scroll',configureNative,true);window.addEventListener('resize',configureNative);document.addEventListener('visibilitychange',configureNative);new ResizeObserver(configureNative).observe(c);new MutationObserver(configureNative).observe($('editor'),{attributes:true,attributeFilter:['hidden']});new MutationObserver(configureNative).observe($('paperDialog'),{attributes:true,attributeFilter:['open']});new MutationObserver(configureNative).observe($('colourDialog'),{attributes:true,attributeFilter:['open']});document.addEventListener('change',configureNative);configureNative();
+ document.addEventListener('click',()=>requestAnimationFrame(configureNative));document.addEventListener('input',configureNative);window.addEventListener('scroll',configureNative,true);window.addEventListener('resize',configureNative);document.addEventListener('visibilitychange',configureNative);const nativeResizeObserver=new ResizeObserver(configureNative);nativeResizeObserver.observe(c);nativeResizeObserver.observe($('compactTools'));new MutationObserver(configureNative).observe($('editor'),{attributes:true,attributeFilter:['hidden']});new MutationObserver(configureNative).observe($('paperDialog'),{attributes:true,attributeFilter:['open']});new MutationObserver(configureNative).observe($('colourDialog'),{attributes:true,attributeFilter:['open']});document.addEventListener('change',configureNative);configureNative();
 }
 </script><script>if(!window.AndroidDrive&&!window.Capacitor?.isNativePlatform?.()){for(const id of ['driveConnect','driveSync','driveAuto','driveRestore','driveDisconnect','driveBackup','mergeDevices','drivePdf','lockToggle']){const el=document.getElementById(id);if(el)el.style.setProperty('display','none','important')}const note=document.getElementById('driveHelp');if(note)note.textContent=en?'Web preview: manual encrypted backup available. Automatic Google Drive and device lock require Android.':'Anteprima web: backup cifrato manuale disponibile. Google Drive automatico e blocco dispositivo richiedono Android.';if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});}let commercialPremium=!!window.AndroidCommerce?.cachedPremium?.(),commercialReady=!!window.AndroidCommerce?.productAvailable?.(),commercialPrice=window.AndroidCommerce?.formattedPrice?.()||'';
 const FREE_MAX_DIARIES=5;
