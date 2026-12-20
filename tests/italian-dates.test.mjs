@@ -10,7 +10,7 @@ for(const dir of dirs){
  const context=vm.createContext({Date});
  vm.runInContext(html.slice(start,end),context);
  const date=value=>vm.runInContext('formatItalianDate('+JSON.stringify(value)+')',context);
- const dateTime=value=>vm.runInContext('formatItalianDateTime('+JSON.stringify(value)+')',context);
+ const dateTime=(value,withSeconds=false)=>vm.runInContext('formatItalianDateTime('+JSON.stringify(value)+','+withSeconds+')',context);
  test(dir+' Italian day/month/year irrespective of UI language or time zone',()=>{
   assert.equal(date('2026-12-20'),'20/12/2026');
   assert.equal(date('2026-01-03'),'03/01/2026');
@@ -20,6 +20,13 @@ for(const dir of dirs){
   assert.equal(dateTime('2026-12-20'),'20/12/2026');
   const stamp=new Date(2026,0,3,9,5).getTime();
   assert.equal(dateTime(stamp),'03/01/2026 · 09:05');
+  assert.equal(dateTime(new Date(2026,0,3,20,49,52).getTime(),true),'03/01/2026 · 20.49.52');
+  assert.equal(dateTime(new Date(2026,0,3,20,49,55).getTime(),true),'03/01/2026 · 20.49.55');
+  assert.equal(dateTime(stamp,true),'03/01/2026 · 09.05.00');
+  assert.equal(dateTime('2026-01-03',true),'03/01/2026');
+  assert.equal(dateTime('invalid',true),'');
+  assert.match(html,/Ultima sincronizzazione: '\)\+formatItalianDateTime\(Date.now\(\),true\)/);
+  assert.match(html,/let stamp=formatItalianDateTime\(Date.now\(\),true\)/);
  });
  test(dir+' displayed dates use formatters, stored journal keys and calendar filters stay ISO',()=>{
   assert.ok(html.includes('formatItalianDate(item.date)].filter(Boolean)'));
