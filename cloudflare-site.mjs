@@ -6,6 +6,12 @@ const output = new URL('./.wrangler/public-site/', import.meta.url);
 rmSync(output, { recursive: true, force: true });
 cpSync(assets, output, { recursive: true });
 
+// The current web release is separate from the Android build and its packaged www/.
+const webapp = new URL('./webapp/', import.meta.url);
+cpSync(webapp, output, { recursive: true });
+// Workers Builds can override --assets to ./www in its disposable checkout.
+if (process.env.WORKERS_CI === '1') cpSync(webapp, assets, { recursive: true });
+
 const verification = '<meta name="google-site-verification" content="GwnyXqT_qpj60nalN3oPkshZ8mM_38Nb7yrZSTIyJUE" />';
 const homepage = 'https://letters-for-tomorrow.denise-vollaro1.workers.dev/home';
 
