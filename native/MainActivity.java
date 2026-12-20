@@ -679,6 +679,31 @@ public class MainActivity extends BridgeActivity {
    unlocked=true;return getPreferences(MODE_PRIVATE).edit().putBoolean("locked",enabled).commit();
   }
  }
+ // Play eligibility is checked for the installed account and testing track, with no automatic install.
+ private void appUpdateResult(int request,String result){
+  runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()&&getBridge()!=null)getBridge().getWebView().evaluateJavascript("window.lftAppUpdateResult&&window.lftAppUpdateResult("+request+","+org.json.JSONObject.quote(result)+")",null);});
+ }
+ public class DiaryUpdates {
+  @JavascriptInterface public String installedVersion(){
+   try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "";}
+  }
+  @JavascriptInterface public void check(int request){
+   runOnUiThread(()->{try{
+    com.google.android.play.core.appupdate.AppUpdateManager manager=com.google.android.play.core.appupdate.AppUpdateManagerFactory.create(MainActivity.this);
+    manager.getAppUpdateInfo().addOnSuccessListener(info->{
+     int availability=info.updateAvailability();
+     if(availability==com.google.android.play.core.install.model.UpdateAvailability.UPDATE_AVAILABLE||availability==com.google.android.play.core.install.model.UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS)appUpdateResult(request,"available");
+     else if(availability==com.google.android.play.core.install.model.UpdateAvailability.UPDATE_NOT_AVAILABLE)appUpdateResult(request,"latest");
+     else appUpdateResult(request,"unavailable");
+    }).addOnFailureListener(error->appUpdateResult(request,"unavailable"));
+   }catch(Exception e){appUpdateResult(request,"unavailable");}});
+  }
+  @JavascriptInterface public void openStore(){
+   runOnUiThread(()->{String id=getPackageName();try{
+    android.content.Intent intent=new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("market://details?id="+id));intent.setPackage("com.android.vending");startActivity(intent);
+   }catch(Exception e){try{startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("https://play.google.com/store/apps/details?id="+id)));}catch(Exception failure){if(getBridge()!=null)getBridge().getWebView().evaluateJavascript("window.lftAppUpdateStoreError&&window.lftAppUpdateStoreError()",null);}}});
+  }
+ }
  private void applySystemBarContrast(){
   android.view.Window w=getWindow();
   int cream=android.graphics.Color.parseColor("#F2EFE6");
@@ -719,6 +744,7 @@ public class MainActivity extends BridgeActivity {
   getBridge().getWebView().addJavascriptInterface(new DiaryLock(), "AndroidLock");
   getBridge().getWebView().addJavascriptInterface(new DiaryDrive(), "AndroidDrive");
   getBridge().getWebView().addJavascriptInterface(new DiaryCommerce(), "AndroidCommerce");
+  getBridge().getWebView().addJavascriptInterface(new DiaryUpdates(), "AndroidUpdates");
   getBridge().getWebView().addJavascriptInterface(new DiarySharedAudio(), "AndroidSharedAudio");
   connectBilling();
   if(protectedDiary())getBridge().getWebView().setVisibility(android.view.View.INVISIBLE);
