@@ -1,7 +1,7 @@
 name: Android build
 on:
   push:
-    branches: [main, voice-memories-test, release-1.5, home-preview-1.5.7, cover-preview-1.5.8, paper-preview-1.5.9, colour-preview-1.5.10, cover-font-preview-1.5.11, memories-preview-1.5.12, favorites-preview-1.5.13, language-preview-1.5.14, photos-preview-1.5.15, gestures-preview-1.5.16, sync-repair-1.5.17, date-format-1.5.18]
+    branches: [main, voice-memories-test, release-1.5, home-preview-1.5.7, cover-preview-1.5.8, paper-preview-1.5.9, colour-preview-1.5.10, cover-font-preview-1.5.11, memories-preview-1.5.12, favorites-preview-1.5.13, language-preview-1.5.14, photos-preview-1.5.15, gestures-preview-1.5.16, sync-repair-1.5.17, date-format-1.5.18, free-letters-1.5.19]
   workflow_dispatch:
 permissions:
   contents: read
@@ -90,8 +90,8 @@ jobs:
           const code = html.slice(html.indexOf('const FREE_MAX_DIARIES'),html.indexOf('function commercialUI'));
           const versions = html.slice(html.indexOf('function compareLetterVersions'),html.indexOf('function chooseLetterRevision'));
           const limit = new Function('commercialPremium','db','book','en','alert',versions+code+";return [freeLimit('diary'),freeLimit('letter')]");
-          const full = {books:Array.from({length:5},()=>({letters:Array.from({length:10},(_,i)=>({sid:'letter-'+i,rev:'rev-'+i}))}))};
-          assert.deepEqual(limit(false,full,0,false,()=>{}),[true,true]);
+          const full = {books:Array.from({length:5},()=>({letters:Array.from({length:101},(_,i)=>({sid:'letter-'+i,rev:'rev-'+i}))}))};
+          assert.deepEqual(limit(false,full,0,false,()=>{}),[true,false]);
           assert.deepEqual(limit(true,full,0,false,()=>{}),[false,false]);
           assert.deepEqual(limit(false,{books:[{letters:[]}]},0,false,()=>{}),[false,false]);
           assert.match(voice,/const max=5, limitSeconds=120/);
@@ -105,6 +105,8 @@ jobs:
         run: node --test tests/letter-versions.test.mjs
       - name: Validate Italian date display
         run: node --test tests/italian-dates.test.mjs
+      - name: Validate unlimited letters on the Free plan
+        run: node --test tests/free-letters.test.mjs
       - name: Test multiple photo import and independent layout
         run: node --test tests/multi-photo.test.mjs
       - name: Test first-run language and manual preference
@@ -130,8 +132,8 @@ jobs:
           sed -i -E 's/(compileSdk|targetSdk) [0-9]+/\1 36/g' android/app/build.gradle
       - name: Set Android release version for Play upgrade
         run: |
-          sed -i -E 's/versionCode [0-9]+/versionCode 24/' android/app/build.gradle
-          sed -i -E 's/versionName "[^"]+"/versionName "1.5.18"/' android/app/build.gradle
+          sed -i -E 's/versionCode [0-9]+/versionCode 25/' android/app/build.gradle
+          sed -i -E 's/versionName "[^"]+"/versionName "1.5.19"/' android/app/build.gradle
       - run: cp native/MainActivity.java android/app/src/main/java/com/lettersfortomorrow/app/MainActivity.java
       - name: Disable implicit Android cloud backup
         run: |
