@@ -349,8 +349,11 @@ function attachTextDragHandle(i,node,editable=true){
    const w=h.offsetWidth||40,ht=h.offsetHeight||38,right=(n.right-r.left)*sx;
    const above=(n.top-r.top)*sy-ht-2,below=(n.bottom-r.top)*sy+2;
    let x=right-(kind==='resize'?w/2:w);const y=kind==='resize'?(below+ht<=layer.offsetHeight?below:above):(above>=0?above:below);
-   // At the bottom edge both handles may need the same row: keep their hit areas apart.
-   if(kind==='resize'&&editable&&below+ht>layer.offsetHeight){const moveX=Math.max(0,Math.min(layer.offsetWidth-44,right-44));x=moveX+44+4+w<=layer.offsetWidth?moveX+48:moveX-w-4}
+   // At either page edge both handles may need the same row: keep their hit areas apart.
+   const moveHandle=handles.find(item=>item.kind==='move')?.h;
+   if(kind==='resize'&&moveHandle){const mw=moveHandle.offsetWidth||44,mh=moveHandle.offsetHeight||40;
+    if((n.top-r.top)*sy<mh+2||below+ht>layer.offsetHeight){const moveX=Math.max(0,Math.min(layer.offsetWidth-mw,right-mw));x=moveX+mw+4+w<=layer.offsetWidth?moveX+mw+4:moveX-w-4}}
+
    h.style.left=Math.max(0,Math.min(layer.offsetWidth-w,x))+'px';h.style.top=Math.max(0,Math.min(layer.offsetHeight-ht,y))+'px';
   }
  }
