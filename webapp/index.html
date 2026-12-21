@@ -1342,34 +1342,48 @@ function numericTool(id,values,factor=1){let el=$(id),min=+el.min,max=+el.max,st
 for(const id of ['textSize','textColor','textFont'])$(id).addEventListener('input',()=>{toolPrefs[id]=$(id).value;saveToolPrefs()});numericTool('width',[.5,1,2,3,5]);numericTool('eraserSize',[5,10,20,30,50]);numericTool('textSize',[12,16,20,24,28,32,36],4);$('eraserValue').hidden=true;
 // Two-finger navigation in editing modes. Same-photo pinches remain photo gestures.
 function installTwoFingerPan(host,eventRoot,options){
- const points=new Map();let panning=false,photoPinch=false,last=null,suppressClick=false;
- const midpoint=()=>{const a=[...points.values()];return a.length===2?{x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2}:null};
+ const points=new Map();let panning=false,photoPinch=false,last=null,start=null,mode=null,suppressClick=false;
+ const sample=()=>{const a=[...points.values()];return a.length===2?{x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2,distance:Math.max(1,Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)),positions:a.map(p=>({x:p.x,y:p.y}))}:null};
+ const resetGesture=()=>{start=last=sample();mode=null};
+
  const consume=e=>{e.preventDefault();e.stopImmediatePropagation()};
  function down(e){
   if(e.pointerType!=='touch')return;
   if(!points.size){suppressClick=false;if(!host.contains(e.target)||!options.enabled())return;}
   if(!host.contains(e.target)&&!panning)return;
   points.set(e.pointerId,{x:e.clientX,y:e.clientY,target:e.target,photo:options.photo(e.target)});
-  if(panning){last=midpoint();consume(e);try{host.setPointerCapture(e.pointerId)}catch{}return}
+  if(panning){resetGesture();consume(e);try{host.setPointerCapture(e.pointerId)}catch{}return}
   if(points.size!==2||photoPinch)return;
   const [first,second]=[...points.entries()];
   if(first[1].photo&&first[1].photo===second[1].photo){photoPinch=true;return}
-  panning=true;suppressClick=true;last=midpoint();
+  panning=true;suppressClick=true;resetGesture();
   options.cancel(first[0],first[1].target);
   for(const id of points.keys())try{host.setPointerCapture(id)}catch{}
   consume(e)
  }
  function move(e){
   if(!points.has(e.pointerId))return;const p=points.get(e.pointerId);p.x=e.clientX;p.y=e.clientY;
-  if(!panning)return;consume(e);const next=midpoint();
-  if(next&&last)options.pan(last.x-next.x,last.y-next.y);last=next
+  if(!panning)return;consume(e);const next=sample();
+  if(!next){resetGesture();return}
+  if(!start||!last){resetGesture();return}
+  if(!mode){
+   const translation=Math.hypot(next.x-start.x,next.y-start.y),spread=Math.abs(next.distance-start.distance);
+   const moved=next.positions.map((p,i)=>Math.hypot(p.x-start.positions[i].x,p.y-start.positions[i].y));
+   // Pointer events arrive separately. Let both fingers move before classifying a
+   // parallel gesture; a larger single-finger movement also permits anchored pinch.
+   if(Math.max(translation,spread)<=6||(!moved.every(d=>d>2)&&Math.max(...moved)<32))return;
+   mode=options.zoom&&spread>translation*1.35?'zoom':'pan';
+  }
+  if(mode==='zoom')options.zoom(next.distance/last.distance,last,next);
+  else options.pan(last.x-next.x,last.y-next.y);
+  last=next
  }
  function end(e){
   if(!points.has(e.pointerId))return;points.delete(e.pointerId);
-  if(panning){consume(e);last=midpoint()}
-  if(!points.size){panning=false;photoPinch=false;last=null}
+  if(panning){consume(e);resetGesture()}
+  if(!points.size){panning=false;photoPinch=false;resetGesture()}
  }
- function clear(){points.clear();panning=false;photoPinch=false;last=null;suppressClick=false}
+ function clear(){points.clear();panning=false;photoPinch=false;resetGesture();suppressClick=false}
  eventRoot.addEventListener('pointerdown',down,true);
  eventRoot.addEventListener('pointermove',move,true);
  eventRoot.addEventListener('pointerup',end,true);
@@ -1392,7 +1406,7 @@ function cancelLetterTouchForPan(id,target){
  object?.cancelSheetPan?.(id)
 }
 
-let zoom=1,pinchStart=null;const sheet=$('sheet'),zoomBar=document.createElement('div');zoomBar.className='controls';zoomBar.innerHTML='<button type="button" aria-label="Zoom out">−</button><span>100%</span><button type="button" aria-label="Zoom in">+</button>';sheet.before(zoomBar);let sheetWrap=document.createElement('div');sheetWrap.style.overflow='auto';sheet.before(sheetWrap);sheetWrap.append(sheet);function scrollLetterBy(dx,dy){sheetWrap.scrollLeft+=dx;const full=document.fullscreenElement;if(full)full.scrollTop+=dy;else window.scrollBy(0,dy)}const letterPan=installTwoFingerPan(sheetWrap,window,{enabled:()=>!$('editor').hidden&&!pureScroll()&&(!drawing||!!touchStrokeUndo),photo:t=>dragMode?t.closest?.('[data-direct-object=photo]'):null,cancel:cancelLetterTouchForPan,pan:scrollLetterBy});function setZoom(v){zoom=Math.max(1,Math.min(3,v));sheet.style.width=(zoom*100)+'%';sheet.style.maxWidth='none';zoomBar.children[1].textContent=Math.round(zoom*100)+'%';window.dispatchEvent(new Event('resize'))}zoomBar.children[0].onclick=()=>setZoom(zoom-.25);zoomBar.children[2].onclick=()=>setZoom(zoom+.25);sheetWrap.addEventListener('touchstart',e=>{if(pureScroll()&&e.touches.length===2&&!Array.from(e.touches).some(t=>t.target?.closest?.('[data-direct-object]'))){const a=e.touches[0],b=e.touches[1],x=(a.clientX+b.clientX)/2,y=(a.clientY+b.clientY)/2;pinchStart={distance:Math.max(1,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)),zoom,x,y,lastX:x,lastY:y,mode:null};e.preventDefault()}},{passive:false});sheetWrap.addEventListener('touchmove',e=>{if(pinchStart&&pureScroll()&&e.touches.length===2){e.preventDefault();const a=e.touches[0],b=e.touches[1],distance=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),x=(a.clientX+b.clientX)/2,y=(a.clientY+b.clientY)/2,translation=Math.hypot(x-pinchStart.x,y-pinchStart.y),spread=Math.abs(distance-pinchStart.distance);if(!pinchStart.mode&&Math.max(translation,spread)>6)pinchStart.mode=spread>translation*1.2?'zoom':'pan';if(pinchStart.mode==='zoom')setZoom(pinchStart.zoom*distance/pinchStart.distance);else if(pinchStart.mode==='pan')scrollLetterBy(pinchStart.lastX-x,pinchStart.lastY-y);if(pinchStart.mode){pinchStart.lastX=x;pinchStart.lastY=y}}},{passive:false});sheetWrap.addEventListener('touchend',()=>pinchStart=null);sheetWrap.addEventListener('touchcancel',()=>pinchStart=null);for(let [id,mode] of [['penTool','pen'],['eraserTool','eraser'],['inlineText','text'],['scrollTool','none'],['moveInk','none'],['addPhotoTool','none'],['editPhotoTool','none']])$(id).addEventListener('click',()=>compactPanel(mode));new MutationObserver(()=>{if($('editor').hidden)return;compactIds.forEach((id,i)=>{let label=(en?compactEn:compactIt)[i];if($(id).textContent!==label)$(id).textContent=label})}).observe($('compactTools'),{childList:true,subtree:true});if(window.AndroidInk?.configure){
+let zoom=1,pinchStart=null;const sheet=$('sheet'),zoomBar=document.createElement('div');zoomBar.className='controls';zoomBar.innerHTML='<button type="button" aria-label="Zoom out">−</button><span>100%</span><button type="button" aria-label="Zoom in">+</button>';sheet.before(zoomBar);let sheetWrap=document.createElement('div');sheetWrap.style.overflow='auto';sheet.before(sheetWrap);sheetWrap.append(sheet);function scrollLetterBy(dx,dy){sheetWrap.scrollLeft+=dx;const full=document.fullscreenElement;if(full)full.scrollTop+=dy;else window.scrollBy(0,dy)}const letterPan=installTwoFingerPan(sheetWrap,window,{enabled:()=>!$('editor').hidden&&!pureScroll()&&(!drawing||!!touchStrokeUndo),photo:t=>dragMode?t.closest?.('[data-direct-object=photo]'):null,cancel:cancelLetterTouchForPan,pan:scrollLetterBy,zoom:zoomLetterAt});function zoomLetterAt(factor,from,to){const before=sheet.getBoundingClientRect();if(!before.width||!before.height)return;const x=(from.x-before.left)/before.width,y=(from.y-before.top)/before.height;setZoom(zoom*factor);const after=sheet.getBoundingClientRect();scrollLetterBy(after.left+x*after.width-to.x,after.top+y*after.height-to.y)}function setZoom(v){zoom=Math.max(1,Math.min(3,v));sheet.style.width=(zoom*100)+'%';sheet.style.maxWidth='none';zoomBar.children[1].textContent=Math.round(zoom*100)+'%';window.dispatchEvent(new Event('resize'))}zoomBar.children[0].onclick=()=>setZoom(zoom-.25);zoomBar.children[2].onclick=()=>setZoom(zoom+.25);sheetWrap.addEventListener('touchstart',e=>{if(pureScroll()&&e.touches.length===2&&!Array.from(e.touches).some(t=>t.target?.closest?.('[data-direct-object]'))){const a=e.touches[0],b=e.touches[1],x=(a.clientX+b.clientX)/2,y=(a.clientY+b.clientY)/2;pinchStart={distance:Math.max(1,Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)),zoom,x,y,lastX:x,lastY:y,mode:null};e.preventDefault()}},{passive:false});sheetWrap.addEventListener('touchmove',e=>{if(pinchStart&&pureScroll()&&e.touches.length===2){e.preventDefault();const a=e.touches[0],b=e.touches[1],distance=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),x=(a.clientX+b.clientX)/2,y=(a.clientY+b.clientY)/2,translation=Math.hypot(x-pinchStart.x,y-pinchStart.y),spread=Math.abs(distance-pinchStart.distance);if(!pinchStart.mode&&Math.max(translation,spread)>6)pinchStart.mode=spread>translation*1.2?'zoom':'pan';if(pinchStart.mode==='zoom')setZoom(pinchStart.zoom*distance/pinchStart.distance);else if(pinchStart.mode==='pan')scrollLetterBy(pinchStart.lastX-x,pinchStart.lastY-y);if(pinchStart.mode){pinchStart.lastX=x;pinchStart.lastY=y}}},{passive:false});sheetWrap.addEventListener('touchend',()=>pinchStart=null);sheetWrap.addEventListener('touchcancel',()=>pinchStart=null);for(let [id,mode] of [['penTool','pen'],['eraserTool','eraser'],['inlineText','text'],['scrollTool','none'],['moveInk','none'],['addPhotoTool','none'],['editPhotoTool','none']])$(id).addEventListener('click',()=>compactPanel(mode));new MutationObserver(()=>{if($('editor').hidden)return;compactIds.forEach((id,i)=>{let label=(en?compactEn:compactIt)[i];if($(id).textContent!==label)$(id).textContent=label})}).observe($('compactTools'),{childList:true,subtree:true});if(window.AndroidInk?.configure){
  let nativeEnabled=localStorage.getItem('lft-native-pen')!=='0',nativeGeneration=0,nativeOwner='',nativeConfig='';
  let toggle=document.createElement('button');function nativePenLabel(){toggle.textContent=(en?'Native pen: ':'Penna nativa: ')+(nativeEnabled?'ON':'OFF')}nativePenLabel();$('penOptions').append(toggle);new MutationObserver(nativePenLabel).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
  toggle.onclick=()=>{nativeEnabled=!nativeEnabled;localStorage.setItem('lft-native-pen',nativeEnabled?'1':'0');nativePenLabel();configureNative()};
