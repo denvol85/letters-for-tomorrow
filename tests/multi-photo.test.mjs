@@ -106,6 +106,18 @@ for(const filename of files){
   assert.ok(s.photoLayout.slice(1).every(p=>p.page>=2&&p.y+p.width*10/14*1400/800<=92.0001));
   assert.equal(s.photoSelected,1);
  });
+ test(filename+' moves a single photo to an existing page without duplicating or changing its layout',()=>{
+  const move=new Function(html.slice(html.indexOf('function movePhotoToPage('),html.indexOf('async function moveSelectedPhotoToPage('))+';return movePhotoToPage')();
+  const layout=[{page:0,x:12,y:15,width:20,rotation:90,frame:2},{page:1,x:20,y:25,width:30,rotation:45,frame:4},{page:2,x:12,y:10,width:20}];
+  const before=JSON.parse(JSON.stringify(layout));
+  assert.equal(move(layout,1,1,0,3),true);
+  assert.deepEqual(layout,[before[0],{...before[1],page:0},before[2]]);
+  assert.equal(move(layout,1,1,2,3),false);assert.equal(move(layout,1,0,-1,3),false);
+  assert.equal(move(layout,1,0,3,3),false);assert.equal(move(layout,1,0,0,3),false);
+  assert.equal(move(layout,1,0,2,3),true);assert.deepEqual(layout,[before[0],{...before[1],page:2},before[2]]);
+  assert.ok(html.includes('page=target;loadPage();photoSelected=index;showPhotos();showContinuationPage();autoSave();return await flushSave()'));
+  assert.ok(html.includes('Sposta foto nella pagina'));assert.ok(html.includes('moveSelectedPhotoToPage(index,Number(destination.value))'));
+ });
  test(filename+' typing and dictation preserve every character, including newline and emoji',()=>{
   const env=create(async()=>img('dummy'),true),text='ciao 🌸 Isabel!\nQuesta è una lettera lunga. 👩‍👧‍👦\nFine!';
   const parts=env.splitTextIntoPages(text,v=>v.length<=18,v=>v.length<=24);

@@ -549,6 +549,19 @@ let pendingPhotoDeselect=null;
 $('sheet').addEventListener('pointerdown',e=>{if(photoSelected<0||!directObjects()||e.target.closest('[data-direct-object="photo"]'))return;pendingPhotoDeselect=e.pointerId},true);
 function finishPhotoDeselect(e){if(pendingPhotoDeselect!==e.pointerId)return;pendingPhotoDeselect=null;requestAnimationFrame(()=>{photoSelected=-1;for(const image of $('photoOverlay').querySelectorAll('img'))image.style.outline='';renderPhotoControls()})}
 window.addEventListener('pointerup',finishPhotoDeselect,true);window.addEventListener('pointercancel',finishPhotoDeselect,true);
+// Move only the selected layout to an existing page; keep its image and formatting.
+function movePhotoToPage(layout,index,from,to,pageCount){
+ if(!Number.isInteger(index)||!Number.isInteger(from)||!Number.isInteger(to)||!Number.isInteger(pageCount)||from<0||from>=pageCount||to<0||to>=pageCount||from===to||!layout[index]||(layout[index].page||0)!==from)return false;
+ layout[index].page=to;return true
+}
+async function moveSelectedPhotoToPage(index,target){
+ if(waitForPhotoImport()||$('editor').hidden||photoSelected!==index||!dragMode||!directObjects())return false;
+ const source=page;
+ if(!Number.isInteger(target)||target===source||target<0||target>=pages.length||!photoLayout[index]||(photoLayout[index].page||0)!==source)return false;
+ window.LFTDictation?.stopNow();collectPages();
+ if(!movePhotoToPage(photoLayout,index,source,target,pages.length))return false;
+ page=target;loadPage();photoSelected=index;showPhotos();showContinuationPage();autoSave();return await flushSave()
+}
 function renderPhotoControls(){
  const panel=$('photos');panel.replaceChildren();panel.classList.remove('expanded');const p=photoLayout[photoSelected];
  const hasSelection=photoSelected>=0&&!!p&&(p.page||0)===page&&directObjects()&&dragMode;const remove=$('removePhotoTool');remove.hidden=!hasSelection;remove.disabled=!hasSelection;$('compactTools').classList.toggle('photo-selected',hasSelection);
@@ -560,7 +573,15 @@ function renderPhotoControls(){
  button('↶ 90°',()=>change(()=>p.rotation=((p.rotation||0)-90)%360));button('↻ 90°',()=>change(()=>p.rotation=((p.rotation||0)+90)%360));
  const resize=document.createElement('input');resize.type='range';resize.min='15';resize.max='100';resize.value=p.width;resize.setAttribute('aria-label',en?'Photo size':'Dimensione foto');resize.oninput=()=>change(()=>{p.width=+resize.value;p.x=Math.max(0,Math.min(100-p.width,p.x))});
  const frame=document.createElement('select');frame.setAttribute('aria-label',en?'Frame':'Cornice');(en?['No frame','Cream','Sage','Rose','Gold']:['Nessuna cornice','Crema','Salvia','Rosa','Oro']).forEach((v,j)=>frame.add(new Option(v,j)));frame.value=p.frame||0;frame.onchange=()=>change(()=>p.frame=+frame.value);
- button(en?'Done':'Fine',()=>{photoSelected=-1;showPhotos()});panel.append(h,hint,bar,resize,frame)
+ button(en?'Done':'Fine',()=>{photoSelected=-1;showPhotos()});panel.append(h,hint,bar,resize,frame);
+ if(pages.length>1){
+  const destination=document.createElement('select'),group=document.createElement('div'),label=document.createElement('label'),move=document.createElement('button'),index=photoSelected;
+  group.className='controls';label.className='tool-field';label.textContent=en?'Move photo to page':'Sposta foto nella pagina';destination.setAttribute('aria-label',en?'Destination page':'Pagina di destinazione');
+  for(let i=0;i<pages.length;i++)if(i!==page)destination.add(new Option((en?'Page ':'Pagina ')+(i+1),i));
+  destination.value=String(page>0?page-1:page+1);label.append(destination);move.type='button';move.textContent=en?'Move photo':'Sposta foto';
+  move.onclick=async()=>{move.disabled=true;try{await moveSelectedPhotoToPage(index,Number(destination.value))}finally{move.disabled=false}};
+  group.append(label,move);panel.append(group)
+ }
 }let history=[],future=[];function restoreInkHistory(v){ctx.globalCompositeOperation='source-over';ctx.clearRect(0,0,c.width,c.height);if(v instanceof HTMLCanvasElement)ctx.drawImage(v,0,0);else ctx.putImageData(v,0,0)}function snapshot(){let copy=document.createElement('canvas');copy.width=c.width;copy.height=c.height;copy.getContext('2d').drawImage(c,0,0);history.push(copy);if(history.length>15)history.shift();future=[]} $('undo').onclick=()=>{if(history.length){future.push(ctx.getImageData(0,0,c.width,c.height));restoreInkHistory(history.pop())}};$('redo').onclick=()=>{if(future.length){history.push(ctx.getImageData(0,0,c.width,c.height));restoreInkHistory(future.pop(),0,0)}};$('full').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else $('editor').requestFullscreen?.()};// Paper presets retain the four original IDs. New styles and custom colors are optional.
 const PAPER_STYLES=[
  {it:'Righe classiche',en:'Classic lines',base:'#ffffff',line:'#e6e9df',pattern:'lines'},
