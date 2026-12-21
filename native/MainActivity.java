@@ -817,7 +817,7 @@ public class MainActivity extends BridgeActivity {
  private final android.graphics.Paint livePaint=new android.graphics.Paint(3);
  private final android.graphics.RectF inkBounds=new android.graphics.RectF();
  private float inkToolbarBottom=-Float.MAX_VALUE;
- private boolean inkEnabled=false,inkPenOnly=false,inkActive=false,inkPending=false;
+ private boolean inkEnabled=false,inkPenOnly=false,inkActive=false,inkPending=false,inkPressureEnabled=false;
  private int inkPointer=-1,inkGeneration=0,inkSequence=0; private final java.util.LinkedHashMap<Integer,android.graphics.Bitmap> pendingInk=new java.util.LinkedHashMap<>();
  private float inkWidth=3; private float inkLastX,inkLastY; private final android.graphics.Path pressureInk=new android.graphics.Path();
  private final android.graphics.Bitmap liveBitmap=android.graphics.Bitmap.createBitmap(1000,700,android.graphics.Bitmap.Config.ARGB_8888);
@@ -840,7 +840,7 @@ public class MainActivity extends BridgeActivity {
  private void inkPoint(float x,float y,float pressure,boolean first){
  y=Math.max(y,inkToolbarBottom);
  float a=(x-inkBounds.left)*1000f/inkBounds.width(),b=(y-inkBounds.top)*700f/inkBounds.height();
- float width=inkWidth*Math.max(.65f,Math.min(1.35f,.45f+pressure));float rad=width/2;
+ float width=inkWidth*(inkPressureEnabled?Math.max(.65f,Math.min(1.35f,.45f+pressure)):1f);float rad=width/2;
  livePaint.setStrokeWidth(width);livePaint.setStyle(android.graphics.Paint.Style.STROKE);
  if(!first)liveCanvas.drawLine(inkLastX,inkLastY,a,b,livePaint);
  livePaint.setStyle(android.graphics.Paint.Style.FILL);liveCanvas.drawCircle(a,b,rad,livePaint);
@@ -866,10 +866,11 @@ public class MainActivity extends BridgeActivity {
  public class NativeInk {
  @JavascriptInterface public void exitApp(){runOnUiThread(()->{if(!authenticating)moveTaskToBack(true);});}
  @JavascriptInterface public void configure(boolean enabled,double x,double y,double w,double h,double viewport,String color,float width,boolean penOnly,int generation){configureWithToolbar(enabled,x,y,w,h,viewport,color,width,penOnly,generation,-100000);}
- @JavascriptInterface public void configureWithToolbar(boolean enabled,double x,double y,double w,double h,double viewport,String color,float width,boolean penOnly,int generation,double toolbarBottom){runOnUiThread(()->{
+ @JavascriptInterface public void configureWithToolbar(boolean enabled,double x,double y,double w,double h,double viewport,String color,float width,boolean penOnly,int generation,double toolbarBottom){configureWithPressure(enabled,x,y,w,h,viewport,color,width,penOnly,generation,toolbarBottom,true);}
+ @JavascriptInterface public void configureWithPressure(boolean enabled,double x,double y,double w,double h,double viewport,String color,float width,boolean penOnly,int generation,double toolbarBottom,boolean pressureEnabled){runOnUiThread(()->{
  if(viewport>0){android.view.View toolbarWeb=getBridge().getWebView();int[] toolbarLoc=new int[2];toolbarWeb.getLocationInWindow(toolbarLoc);inkToolbarBottom=toolbarLoc[1]+(float)(toolbarBottom*toolbarWeb.getWidth()/viewport);if(inkOverlay!=null)inkOverlay.invalidate();}
  if(inkActive)return;if(inkBatch.length()>0)flushInkBatch();if(inkPending)return;
- inkEnabled=enabled;inkGeneration=generation;inkPenOnly=penOnly;
+ inkEnabled=enabled;inkGeneration=generation;inkPenOnly=penOnly;inkPressureEnabled=pressureEnabled;
  if(!enabled||viewport<=0||w<=0||h<=0){inkEnabled=false;return;}
  android.view.View web=getBridge().getWebView();int[] loc=new int[2];web.getLocationInWindow(loc);
  float scale=(float)(web.getWidth()/viewport);

@@ -81,6 +81,22 @@ for(const file of filenames){
   t.fire('pointerup',3,50,0);t.fire('pointermove',2,100,0);t.fire('pointermove',1,0,0);assert.equal(t.scroll.length,1);
   t.fire('pointercancel',2,100,0);t.fire('pointercancel',1,0,10);assert.equal(t.controller.active(),false);
  });
+ test(file+' ink thickness is invariant across viewport and zoom; pressure is opt-in',()=>{
+  const widthSource=html.slice(html.indexOf('function normalizedPenWidth()'),html.indexOf('function inkSample('));
+  const readWidth=new Function('$','c','zoom',widthSource+';return normalizedPenWidth()');
+  for(const viewport of [330,720,1200])for(const zoom of [1,1.5,3]){
+   assert.equal(readWidth(()=>({value:'2'}),{getBoundingClientRect:()=>({width:viewport*zoom})},zoom),2);
+   assert.equal(readWidth(()=>({value:'5.5'}),{getBoundingClientRect:()=>({width:viewport*zoom})},zoom),5.5);
+  }
+  assert.ok(html.includes("localStorage.getItem('lft-pen-pressure')==='1'"));
+  assert.ok(html.includes('configureWithPressure(...args,toolbarBottom,pressureEnabled)'));
+  assert.ok(html.includes("ctx.lineWidth=eraser?+$('eraserSize').value:normalizedPenWidth()"));
+  assert.ok(html.includes('ctx.lineWidth=w||normalizedPenWidth()'));
+  const native=readFileSync('native/MainActivity.java','utf8');
+  assert.ok(native.includes('inkPressureEnabled=false'));
+  assert.ok(native.includes('inkWidth*(inkPressureEnabled?Math.max(.65f,Math.min(1.35f,.45f+pressure)):1f)'));
+  assert.ok(native.includes('inkPressureEnabled=pressureEnabled'));
+ });
  test(file+' text box can be narrowed without altering the emoji, size, or position',()=>{
   const source=html.slice(html.indexOf('function resizeTextBlock'),html.indexOf('// Separate handles keep'));
   const {resizeTextBlock,restoreTextGesture}=new Function(source+';return {resizeTextBlock,restoreTextGesture}')();
