@@ -1,4 +1,4 @@
-/* QR export creates separate copies only after explicit consent. */
+/* QR export reuses identical share copies in the connected Drive account. */
 (()=>{
 'use strict';
 const t=(a,b)=>document.documentElement.lang==='en'?b:a;
@@ -33,7 +33,34 @@ async function compatibleWebm(blob,duration){
   return new Blob(parts,{type:'audio/wav'});
  }finally{await ctx.close().catch(()=>{})}
 }
-async function upload(r,protect,password,recover=false){
+// Stable, content-bound identity. Never store the password itself or reuse a plain
+// share for a protected export. A password/recovery change is a distinct variant.
+const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
+async function voiceShareKey(r,protect,password,recover=false){
+ const enc=new TextEncoder(),digest=hex(await crypto.subtle.digest('SHA-256',await window.LFTVoiceLock.readBytes(r.blob)));
+ const identity=enc.encode(JSON.stringify(['lft-qr-share-v1',r.id,digest,audioType(r),protect?'protected':'plain',!!(protect&&recover)]));
+ const salt=await crypto.subtle.digest('SHA-256',identity);
+ if(!protect)return hex(salt);
+ const key=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveBits']);
+ return hex(await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},key,256));
+}
+function lookupShare(key,protect,recover){
+ const bridge=window.AndroidDrive,id=crypto.randomUUID();
+ return new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>{if(pending?.id===id){pending=null;reject(Error(t('Verifica Drive scaduta. Riprova.','Drive lookup timed out. Retry.')))}},120000);
+  pending={id,resolve,reject,timer};
+  if(!bridge.lookupVoiceQr(id,key,protect,recover)){clearTimeout(timer);pending=null;reject(Error(t('Verifica Drive non avviata.','Drive lookup not started.')))}
+ });
+}
+async function reuseOrUpload(r,protect,password,recover=false,onReuse=()=>{}){
+ const bridge=window.AndroidDrive;
+ if(typeof bridge.lookupVoiceQr!=='function'||typeof bridge.tagVoiceQr!=='function')return upload(r,protect,password,recover);
+ const key=await voiceShareKey(r,protect,password,recover);
+ const existing=await lookupShare(key,protect,!!(protect&&recover));
+ if(existing){onReuse();return existing}
+ return upload(r,protect,password,recover,key);
+}
+async function upload(r,protect,password,recover=false,shareKey=''){
  if(r.blob.size>max)throw Error(t('Audio superiore a 64 MB.','Audio exceeds 64 MB.'));
  const audioMime=audioType(r);if(!audioMime)throw Error(t('Formato audio non riconosciuto.','Unsupported audio format.'));
  const convert=!protect&&audioMime==='audio/webm';
@@ -45,6 +72,7 @@ async function upload(r,protect,password,recover=false){
  const ext=protect?'lftaudio':convert?'wav':(types[extension(r)]?extension(r):Object.keys(types).find(k=>types[k]===mime)||'audio');
  const name=(protect?'Ricordo-protetto':safe(r.title))+'-'+id.slice(0,8)+'.'+ext;
  if(!(code?bridge.beginRecoverableVoiceQr(id,name,blob.size,code,r.title||'Voice memory'):bridge.beginVoiceQr(id,name,mime,blob.size,protect)))throw Error(t('Google Drive non disponibile.','Google Drive unavailable.'));
+ if(shareKey&&!bridge.tagVoiceQr(id,shareKey)){bridge.cancelVoiceQr(id);throw Error(t('Impossibile identificare la copia audio.','Cannot identify the audio copy.'))}
  return sendStaged(id,blob);
 }
 async function sendStaged(id,blob){const bridge=window.AndroidDrive;
@@ -66,7 +94,7 @@ async function prepare(linked){
  if(!driveConnected)return confirm(t('Google Drive non collegato. Esportare senza QR?','Google Drive not connected. Export without QR codes?'))?{protected:false,plain:false}:null;
  const d=make('dialog');d.style.cssText='max-width:min(92vw,460px);width:100%;max-height:85dvh;overflow:auto;background:#fffcf6;color:#414b40;border:1px solid #c9c8b9;border-radius:16px;padding:20px;box-sizing:border-box';
  const heading=make('h2',t('QR dei ricordi vocali','Voice memory QR codes'));
- const description=make('p',t('Genera un QR per tutti gli audio collegati ('+records.size+'). Le copie saranno salvate nel tuo Google Drive.','Generate a QR for all linked recordings ('+records.size+'). Copies will be stored in your Google Drive.'));
+ const description=make('p',t('Genera un QR per tutti gli audio collegati ('+records.size+'). Le copie già presenti su Google Drive saranno riutilizzate se audio e protezione non sono cambiati.','Generate a QR for all linked recordings ('+records.size+'). Existing copies in Google Drive will be reused when the audio and protection are unchanged.'));
  const form=make('form'),fields=make('div'),pw=make('input'),repeat=make('input'),hint=make('small'),warning=make('p'),start=make('button',t('Esporta','Export')),cancel=make('button',t('Annulla','Cancel')),progress=make('p');
  const radios={};
  for(const [key,label] of [['protected',t('Con password (consigliato)','With password (recommended)')],['plain',t('Senza password','Without password')],['none',t('Senza QR','Without QR codes')]]){
@@ -96,7 +124,7 @@ async function prepare(linked){
   e.preventDefault();if(running||start.disabled)return;
   const chosen=mode();
   if(chosen==='none'){result={protected:false,plain:false};d.close();return}
-  const consent=chosen==='protected'?t('Creare nuove copie cifrate condivise tramite link nel tuo Drive? Conserva la password. I PDF già esportati non cambieranno.','Create new link-shared encrypted copies in your Drive? Keep the password. Existing PDFs will not change.'):t('Creare copie NON CIFRATE accessibili a chiunque abbia il link? I PDF già esportati non cambieranno.','Create UNENCRYPTED copies accessible to anyone with the link? Existing PDFs will not change.');
+  const consent=chosen==='protected'?t('Riutilizzare o creare copie cifrate condivise tramite link nel tuo Drive? Usa la stessa password e le stesse impostazioni per riutilizzare i QR. I PDF già esportati non cambieranno.','Reuse or create link-shared encrypted copies in your Drive? Use the same password and settings to reuse QR codes. Existing PDFs will not change.'):t('Riutilizzare o creare copie NON CIFRATE accessibili a chiunque abbia il link? I PDF già esportati non cambieranno.','Reuse or create UNENCRYPTED copies accessible to anyone with the link? Existing PDFs will not change.');
   if(!confirm(consent))return;
   running=true;for(const x of form.querySelectorAll('input,button'))x.disabled=true;
   description.textContent=t('Esportazione in corso. Mantieni l’app aperta in primo piano e non interrompere la connessione: uscire potrebbe impedire il completamento.','Export in progress. Keep the app open in the foreground and stay connected: leaving may interrupt export.');
@@ -107,8 +135,8 @@ async function prepare(linked){
    if(!ready){d.close();return}
    let i=0;
    for(const r of records.values()){
-    progress.textContent=t('Caricamento ricordo ','Uploading memory ')+(++i)+' / '+records.size;
-    const cloud=window.LFTVoiceQR.clean(await upload(r,chosen==='protected',pw.value,recover.checked));
+    progress.textContent=t('Verifica ricordo su Drive ','Checking memory in Drive ')+(++i)+' / '+records.size;
+    const cloud=window.LFTVoiceQR.clean(await reuseOrUpload(r,chosen==='protected',pw.value,recover.checked,()=>{progress.textContent=t('Ricordo già presente: riutilizzo il link.','Memory already exists: reusing its link.')+' '+i+' / '+records.size}));
     if(!cloud)throw Error(t('Link Drive non valido.','Invalid Drive link.'));
     const url=chosen==='protected'?window.LFTVoiceQR.protectedURL(cloud,true):cloud;
     window.LFTVoiceQR.make(url);urls.set(r.id,url);
@@ -116,7 +144,7 @@ async function prepare(linked){
    for(const list of linked.values())for(const r of list){r.qrUrl=urls.get(r.id);r.qrProtected=chosen==='protected'}
    result={protected:chosen==='protected',plain:chosen==='plain'};d.close();
   }catch(e){
-   alert(t('Creazione QR non riuscita. Eventuali copie già caricate restano nella cartella Ricordi vocali QR di Drive: puoi eliminarle. ','QR creation failed. Any uploaded copies remain in the Voice QR folder in Drive: you can delete them. ')+e.message);
+   alert(t('Creazione QR non riuscita. Le copie già caricate restano nella cartella Ricordi vocali QR di Drive. Non eliminarle se sono collegate a PDF che vuoi conservare. ','QR creation failed. Uploaded copies remain in the Voice QR folder in Drive. Keep files linked from PDFs you want to preserve. ')+e.message);
    result=null;d.close();
   }finally{running=false;pw.value=repeat.value=''}
  };

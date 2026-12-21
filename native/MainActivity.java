@@ -342,13 +342,83 @@ public class MainActivity extends BridgeActivity {
  }
 
  // Export-only QR copies. Never share original backups or their parent folders.
- private java.io.File qrTemp; private java.io.OutputStream qrStream; private long qrLength; private String qrName,qrMime,qrRequest;private boolean qrProtected,qrUploading;private String qrRecoveryCode="",qrRecoveryTitle="",qrReplaceId="";private java.io.File qrRecoveryReadFile;private String qrRecoveryReadRequest="",qrRecoveryReadTarget="";
+ private java.io.File qrTemp; private java.io.OutputStream qrStream; private long qrLength; private String qrName,qrMime,qrRequest;private boolean qrProtected,qrUploading;private String qrRecoveryCode="",qrRecoveryTitle="",qrReplaceId="",qrShareKey="";private java.io.File qrRecoveryReadFile;private String qrRecoveryReadRequest="",qrRecoveryReadTarget="";
  private static final long QR_MAX=64L*1024*1024+2048;
- private synchronized void clearQr(){if(qrStream!=null){try{qrStream.close();}catch(Exception ignored){}qrStream=null;}if(qrTemp!=null){qrTemp.delete();qrTemp=null;}qrRequest=null;qrUploading=false;qrRecoveryCode="";qrRecoveryTitle="";qrReplaceId="";}
+ private synchronized void clearQr(){if(qrStream!=null){try{qrStream.close();}catch(Exception ignored){}qrStream=null;}if(qrTemp!=null){qrTemp.delete();qrTemp=null;}qrRequest=null;qrUploading=false;qrRecoveryCode="";qrRecoveryTitle="";qrReplaceId="";qrShareKey="";}
  private void qrEvent(String id,String url,String error){runOnUiThread(()->getBridge().getWebView().evaluateJavascript("window.lftQrUploadResult&&window.lftQrUploadResult("+org.json.JSONObject.quote(id)+","+org.json.JSONObject.quote(url)+","+org.json.JSONObject.quote(error)+")",null));}
- private String qrUploadBytes(java.io.File file,String name,String mime,String folder,boolean recoverable)throws Exception{
+ private boolean validQrShareKey(String key){return key!=null&&key.matches("[a-f0-9]{64}");}
+ private String qrFileLink(org.json.JSONObject result)throws Exception{
+  String id=result.getString("id"),link=result.optString("webViewLink","");
+  if(link.isEmpty()){link="https://drive.google.com/file/d/"+id+"/view";String key=result.optString("resourceKey","");if(!key.isEmpty())link+="?resourcekey="+java.net.URLEncoder.encode(key,"UTF-8");}
+  return link;
+ }
+ private boolean reusableQr(org.json.JSONObject f,String key,boolean protect,boolean recover){
+  org.json.JSONObject props=f.optJSONObject("appProperties");org.json.JSONArray perms=f.optJSONArray("permissions");
+  String mime=f.optString("mimeType");
+  if(!validQrId(f.optString("id"))||f.optBoolean("trashed")||!f.optBoolean("ownedByMe")||props==null||!"1".equals(props.optString("lftQrCopy"))||!(recover?"1":"0").equals(props.optString("lftQrRecovery"))||!key.equals(props.optString("lftQrShareKey"))||!(protect?"application/octet-stream".equals(mime):mime.startsWith("audio/"))||perms==null)return false;
+  String expected=props.optString("lftQrContentSha"),actual=f.optString("sha256Checksum");
+  if(!expected.isEmpty()&&!actual.isEmpty()&&!expected.equalsIgnoreCase(actual))return false;
+  for(int i=0;i<perms.length();i++){org.json.JSONObject perm=perms.optJSONObject(i);if(perm!=null&&"anyone".equals(perm.optString("type"))&&"reader".equals(perm.optString("role")))return true;}
+  return false;
+ }
+ private String qrShareCacheKey(String key)throws Exception{
+  // Account-scoped local hint only; always revalidate ownership and permissions in Drive.
+  byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(selectedDriveAccount().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+  return "qrShare_"+android.util.Base64.encodeToString(hash,android.util.Base64.NO_WRAP|android.util.Base64.URL_SAFE)+"_"+key;
+ }
+ private static final String QR_REUSE_FIELDS="id,ownedByMe,trashed,mimeType,appProperties,permissions(type,role),webViewLink,resourceKey,sha256Checksum";
+ private String qrSha256(java.io.File file)throws Exception{
+  java.security.MessageDigest digest=java.security.MessageDigest.getInstance("SHA-256");
+  try(java.io.InputStream in=new java.io.FileInputStream(file)){byte[] bytes=new byte[65536];int n;while((n=in.read(bytes))!=-1)digest.update(bytes,0,n);}
+  StringBuilder out=new StringBuilder();for(byte b:digest.digest())out.append(String.format(java.util.Locale.US,"%02x",b&255));return out.toString();
+ }
+ // Older plain export copies have no stable identity. Adopt only an exact
+ // byte-for-byte match already shared by this account; never delete other copies.
+ private String findLegacyPlainQr(String mime,String key,String sha)throws Exception{
+  if(!validQrShareKey(key)||!mime.startsWith("audio/"))return "";
+  String base="https://www.googleapis.com/drive/v3/files",q="trashed = false and 'me' in owners and appProperties has { key='lftQrCopy' and value='1' }",next="";
+  do{
+   String url=base+"?q="+java.net.URLEncoder.encode(q,"UTF-8")+"&fields=nextPageToken,files("+QR_REUSE_FIELDS+")&orderBy=createdTime&pageSize=100"+(next.isEmpty()?"":"&pageToken="+java.net.URLEncoder.encode(next,"UTF-8"));
+   org.json.JSONObject response=new org.json.JSONObject(driveRequest(url,"GET",null,null));org.json.JSONArray files=response.getJSONArray("files");
+   for(int i=0;i<files.length();i++){
+    org.json.JSONObject f=files.getJSONObject(i),props=f.optJSONObject("appProperties");
+    if(props==null||!props.optString("lftQrShareKey").isEmpty()||!mime.equals(f.optString("mimeType"))||!sha.equalsIgnoreCase(f.optString("sha256Checksum")))continue;
+    props.put("lftQrShareKey",key).put("lftQrContentSha",sha);
+    if(!reusableQr(f,key,false,false))continue;
+    String id=f.getString("id");
+    try{driveRequest(base+"/"+id,"PATCH",new org.json.JSONObject().put("appProperties",new org.json.JSONObject().put("lftQrShareKey",key).put("lftQrContentSha",sha)).toString(),"application/json");
+     getPreferences(MODE_PRIVATE).edit().putString(qrShareCacheKey(key),id).apply();
+    }catch(java.io.IOException e){android.util.Log.w("LettersDrive","QR legacy tag unavailable; using exact existing audio",e);}
+    return qrFileLink(f);
+   }
+   next=response.optString("nextPageToken","");
+  }while(!next.isEmpty());
+  return "";
+ }
+ private String findReusableQr(String key,boolean protect,boolean recover)throws Exception{
+  if(!validQrShareKey(key))return "";
+  String base="https://www.googleapis.com/drive/v3/files",cacheKey=qrShareCacheKey(key);
+  String cached=getPreferences(MODE_PRIVATE).getString(cacheKey,"");
+  if(validQrId(cached)){
+   try{org.json.JSONObject f=new org.json.JSONObject(driveRequest(base+"/"+cached+"?fields="+QR_REUSE_FIELDS,"GET",null,null));
+    if(reusableQr(f,key,protect,recover))return qrFileLink(f);
+   }catch(java.io.IOException e){if(!"Drive HTTP 404".equals(e.getMessage())&&!"Drive HTTP 410".equals(e.getMessage()))throw e;}
+   getPreferences(MODE_PRIVATE).edit().remove(cacheKey).apply();
+  }
+  String q="trashed = false and 'me' in owners and appProperties has { key='lftQrShareKey' and value='"+key+"' }",next="";
+  do{
+   String url=base+"?q="+java.net.URLEncoder.encode(q,"UTF-8")+"&fields=nextPageToken,files("+QR_REUSE_FIELDS+")&orderBy=createdTime&pageSize=100"+(next.isEmpty()?"":"&pageToken="+java.net.URLEncoder.encode(next,"UTF-8"));
+   org.json.JSONObject result=new org.json.JSONObject(driveRequest(url,"GET",null,null));org.json.JSONArray files=result.getJSONArray("files");
+   for(int i=0;i<files.length();i++){org.json.JSONObject f=files.getJSONObject(i);if(reusableQr(f,key,protect,recover)){getPreferences(MODE_PRIVATE).edit().putString(cacheKey,f.getString("id")).apply();return qrFileLink(f);}}
+   next=result.optString("nextPageToken","");
+  }while(!next.isEmpty());
+  return "";
+ }
+ private String qrUploadBytes(java.io.File file,String name,String mime,String folder,boolean recoverable,String shareKey,String shareSha)throws Exception{
   String boundary="lft_"+java.util.UUID.randomUUID();
-  String meta=new org.json.JSONObject().put("name",name).put("mimeType",mime).put("parents",new org.json.JSONArray().put(folder)).put("appProperties",new org.json.JSONObject().put("lftQrCopy","1").put("lftQrRecovery",recoverable?"1":"0")).toString();
+  org.json.JSONObject props=new org.json.JSONObject().put("lftQrCopy","1").put("lftQrRecovery",recoverable?"1":"0");
+  if(validQrShareKey(shareKey))props.put("lftQrShareKey",shareKey).put("lftQrContentSha",shareSha);
+  String meta=new org.json.JSONObject().put("name",name).put("mimeType",mime).put("parents",new org.json.JSONArray().put(folder)).put("appProperties",props).toString();
   byte[] head=("--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n"+meta+"\r\n--"+boundary+"\r\nContent-Type: "+mime+"\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
   byte[] tail=("\r\n--"+boundary+"--\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
   java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id").openConnection();
@@ -358,18 +428,22 @@ public class MainActivity extends BridgeActivity {
    try(java.io.InputStream in=c.getInputStream();java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] bytes=new byte[8192];int n;while((n=in.read(bytes))!=-1)out.write(bytes,0,n);return new org.json.JSONObject(out.toString("UTF-8")).getString("id");}
   }finally{c.disconnect();}
  }
- private String qrUpload(java.io.File file,String name,String mime,boolean protect,String code,String title)throws Exception{
+ private String qrUpload(java.io.File file,String name,String mime,boolean protect,String code,String title,String shareKey)throws Exception{
+  // Check again just before uploading, including exports from a second device.
+  if(validQrShareKey(shareKey)){String existing=findReusableQr(shareKey,protect,!code.isEmpty());if(!existing.isEmpty())return existing;}
   if(protect){byte[] prefix=new byte[9];try(java.io.DataInputStream in=new java.io.DataInputStream(new java.io.FileInputStream(file))){in.readFully(prefix);}String magic=new String(prefix,java.nio.charset.StandardCharsets.US_ASCII);if(!magic.equals("LFTVOICE1")&&!magic.equals("LFTVOICE2"))throw new java.io.IOException("Expected encrypted voice file");}
+  String shareSha=validQrShareKey(shareKey)?qrSha256(file):"";
+  if(!protect&&validQrShareKey(shareKey)){String old=findLegacyPlainQr(mime,shareKey,shareSha);if(!old.isEmpty())return old;}
   String folder=driveFolder("Ricordi vocali QR",driveFolder("Letters for Tomorrow",null,"root"),"qrCopies");
   String id=null,base="https://www.googleapis.com/drive/v3/files/";
   try{
-   try{id=qrUploadBytes(file,name,mime,folder,!code.isEmpty());}catch(java.io.IOException e){if(!"Drive HTTP 401".equals(e.getMessage()))throw e;freshDriveToken(true);id=qrUploadBytes(file,name,mime,folder,!code.isEmpty());}
+   try{id=qrUploadBytes(file,name,mime,folder,!code.isEmpty(),shareKey,shareSha);}catch(java.io.IOException e){if(!"Drive HTTP 401".equals(e.getMessage()))throw e;freshDriveToken(true);id=qrUploadBytes(file,name,mime,folder,!code.isEmpty(),shareKey,shareSha);}
    if(!id.matches("[A-Za-z0-9_-]+"))throw new java.io.IOException("Invalid Drive file ID");
    if(!code.isEmpty())saveQrRecovery(id,code,title);
    driveRequest(base+id+"/permissions","POST",new org.json.JSONObject().put("type","anyone").put("role","reader").put("allowFileDiscovery",false).toString(),"application/json");
    org.json.JSONObject result=new org.json.JSONObject(driveRequest(base+id+"?fields=id,webViewLink,resourceKey","GET",null,null));
-   String link=result.optString("webViewLink","");if(link.isEmpty()){link="https://drive.google.com/file/d/"+id+"/view";String key=result.optString("resourceKey","");if(!key.isEmpty())link+="?resourcekey="+java.net.URLEncoder.encode(key,"UTF-8");}
-   return link;
+   if(validQrShareKey(shareKey))getPreferences(MODE_PRIVATE).edit().putString(qrShareCacheKey(shareKey),id).apply();
+   return qrFileLink(result);
   }catch(Exception e){if(id!=null&&id.matches("[A-Za-z0-9_-]+"))try{driveRequest(base+id,"DELETE",null,null);}catch(Exception ignored){}throw e;}
  }
  // Recovery keys live only in the authenticated account's hidden appDataFolder.
@@ -457,6 +531,7 @@ public class MainActivity extends BridgeActivity {
   qrOwnerMeta(id);
   byte[] prefix=new byte[9];try(java.io.DataInputStream in=new java.io.DataInputStream(new java.io.FileInputStream(file))){in.readFully(prefix);}
   if(!"LFTVOICE2".equals(new String(prefix,java.nio.charset.StandardCharsets.US_ASCII)))throw new java.io.IOException("Expected recoverable encrypted audio");
+  driveRequest("https://www.googleapis.com/drive/v3/files/"+id,"PATCH",new org.json.JSONObject().put("appProperties",new org.json.JSONObject().put("lftQrShareKey",org.json.JSONObject.NULL).put("lftQrContentSha",org.json.JSONObject.NULL)).toString(),"application/json");
   for(int attempt=0;attempt<2;attempt++){
    java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL("https://www.googleapis.com/upload/drive/v3/files/"+id+"?uploadType=media&fields=id").openConnection();
    try{c.setConnectTimeout(20000);c.setReadTimeout(120000);c.setRequestMethod("PATCH");c.setRequestProperty("Authorization","Bearer "+driveToken);c.setRequestProperty("Content-Type","application/octet-stream");c.setDoOutput(true);c.setFixedLengthStreamingMode(file.length());
@@ -507,6 +582,20 @@ public class MainActivity extends BridgeActivity {
  @JavascriptInterface public void closeQrRecoveryRead(String request){synchronized(MainActivity.this){if(request.equals(qrRecoveryReadRequest))clearQrRecoveryRead();}}
 
  @JavascriptInterface public boolean supportsVoiceQr(){return true;}
+ @JavascriptInterface public boolean tagVoiceQr(String request,String key){synchronized(MainActivity.this){
+  if(qrTemp==null||qrUploading||!request.equals(qrRequest)||!validQrShareKey(key))return false;
+  qrShareKey=key;return true;
+ }}
+ @JavascriptInterface public boolean lookupVoiceQr(String request,String key,boolean protect,boolean recover){
+  if(!request.matches("[A-Za-z0-9_-]{1,80}")||!validQrShareKey(key)||recover&&!protect)return false;
+  runOnUiThread(()->{
+   if(driveBusy||driveToken==null||!shareUnlocked()){qrEvent(request,"","Drive not ready");return;}
+   driveBusy=true;new Thread(()->{
+    String link="",error="";try{link=findReusableQr(key,protect,recover);}catch(Exception e){error=String.valueOf(e.getMessage());}
+    final String v=link,msg=error;runOnUiThread(()->{driveBusy=false;qrEvent(request,shareUnlocked()?v:"",shareUnlocked()?msg:"Unlock the app");});
+   },"lft-qr-lookup").start();
+  });return true;
+ }
  @JavascriptInterface public boolean beginVoiceQr(String request,String name,String mime,long size,boolean protect){synchronized(MainActivity.this){
   if(qrTemp!=null||qrUploading||driveToken==null||!shareUnlocked()||!request.matches("[A-Za-z0-9_-]{1,80}")||size<1||size>QR_MAX)return false;
   if(protect){if(!mime.equals("application/octet-stream")||!name.endsWith(".lftaudio"))return false;}else if(!mime.matches("audio/[A-Za-z0-9.+-]{1,80}"))return false;
@@ -523,7 +612,7 @@ public class MainActivity extends BridgeActivity {
  }
  runOnUiThread(()->{
   if(driveBusy||driveToken==null||!shareUnlocked()){clearQr();qrEvent(id,"","Drive not ready");return;}
-  driveBusy=true;new Thread(()->{String url="",error="";try{url=qrReplaceId.isEmpty()?qrUpload(qrTemp,qrName,qrMime,qrProtected,qrRecoveryCode,qrRecoveryTitle):replaceQrCipher(qrTemp,qrReplaceId);}catch(Exception e){error=String.valueOf(e.getMessage());}finally{clearQr();final String result=url,message=error;runOnUiThread(()->{driveBusy=false;qrEvent(id,result,message);});}},"lft-qr-upload").start();
+  driveBusy=true;new Thread(()->{String url="",error="";try{url=qrReplaceId.isEmpty()?qrUpload(qrTemp,qrName,qrMime,qrProtected,qrRecoveryCode,qrRecoveryTitle,qrShareKey):replaceQrCipher(qrTemp,qrReplaceId);}catch(Exception e){error=String.valueOf(e.getMessage());}finally{clearQr();final String result=url,message=error;runOnUiThread(()->{driveBusy=false;qrEvent(id,result,message);});}},"lft-qr-upload").start();
  });return true;}
 
  @JavascriptInterface public boolean rememberPassword(String password){try{javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");c.init(javax.crypto.Cipher.ENCRYPT_MODE,backupKey());String v=android.util.Base64.encodeToString(c.getIV(),2)+":"+android.util.Base64.encodeToString(c.doFinal(password.getBytes(java.nio.charset.StandardCharsets.UTF_8)),2);return getPreferences(MODE_PRIVATE).edit().putString("drivePassword",v).commit();}catch(Exception e){return false;}}
