@@ -57,11 +57,10 @@ $('coverPhotoMode').value='full';run('changeCoverPhotoMode()');assert.equal(run(
 assert.match(html,/\['name','color','cover','dedication','coverStyle','coverUpdated'\]/);
 assert.match(html,/drawCoverPdfPhoto\(g,photo,cv.width,cv.height,design\)/);
 // Exercise the real PDF cover text block with distinct family/style and line wrapping.
-const pdfStart=html.indexOf('let fonts=coverFonts(style),titleSize='),pdfEnd=html.indexOf('let jpeg=atob(cv.toDataURL',pdfStart);
-assert.ok(pdfStart>0&&pdfEnd>pdfStart);
+assert.match(html,/drawCoverPdfText\(g,b,style,design\);\s*let jpeg=/);
 const painted=[];context.g={font:'',measureText(text){return {width:text.length*10}},fillText(text){painted.push([text,this.font])}};
 context.b=context.splitBook;context.style=splitStyle;context.design={photoMode:'full'};
-run(html.slice(pdfStart,pdfEnd));
+run("drawCoverPdfText(g,b,style,design)");
 assert.match(painted[0][1],/^bold .*Playfair Display$/);assert.match(painted[1][1],/^italic .*Caveat$/);
 assert.match(html,/\['diaryDedication',cs.dedColor,cs.dedSize,cs.dedFont\|\|cs.font/);
 assert.match(html,/\[b.coverStyle\?\.font,b.coverStyle\?\.dedFont,/);
@@ -77,3 +76,26 @@ context.freeBook={...context.legacyBook,coverStyle:context.freeStyle};context.fr
 assert.equal(context.freeCover.children[0].style.left,'32%');assert.equal(context.freeCover.children[0].style.fontWeight,'normal');assert.equal(context.freeCover.children[1].style.textAlign,'right');assert.equal(context.freeCover.children[1].style.fontWeight,'bold');
 assert.equal($('coverTitleItalic').checked,true);
 for(const key of ['vintage','romantic','botanical','minimal']){context.key=key;run('chooseCoverTemplate(key)');assert.equal(run('readCoverStyle().design.spine'),'custom');assert.equal(run('coverDraft'),'data:image/jpeg;base64,abc')}
+
+// A4 cover preview and exported page use the same canvas renderer, font,
+// line breaks, alignment and physical coordinates without altering saved data.
+for(const path of ['../www/index.html','../webapp/index.html']){
+ const source=fs.readFileSync(new URL(path,import.meta.url),'utf8');
+ assert.match(source,/#liveCover\.cover-a4-preview,#diaryArtwork\.cover-a4-preview\{aspect-ratio:1240\/1754/);
+ const methods=source.slice(source.indexOf('// Cover design values are optional'),source.indexOf('async function cleanDeletedVoiceLinks(){'));
+ const makeCanvas=()=>{const calls=[];return {calls,style:{},setAttribute(){},getContext(){return {clearRect(){calls.length=0},measureText(t){return {width:t.length*parseFloat(this.font.match(/([\d.]+)px/)[1])*.52}},fillText(...args){calls.push([this.font,this.textAlign,this.fillStyle,...args])}}}}};
+ const canvas=makeCanvas();
+ const ctx=vm.createContext({document:{createElement(){return canvas}},en:false});
+ vm.runInContext(methods,ctx);
+ const el={id:'liveCover',style:{setProperty(){}},classList:{add(){}},append(){}};
+ for(const free of [false,true])for(const size of [16,32,48])for(const name of ['Lettere ad Isabel','Un titolo più lungo che si dispone su più righe']){
+  const b={name,dedication:'La nostra vita insieme',coverStyle:{titleSize:size,dedSize:22,font:'Playfair Display',dedFont:'Georgia',typography:{free,title:{x:50,y:42},dedication:{x:50,y:58}}}};
+  const before=JSON.stringify(b);const previewTitle={textContent:b.name,style:{}},previewDed={textContent:b.dedication,style:{}};
+  const pdf=makeCanvas();Object.assign(ctx,{el,b,previewTitle,previewDed,pdf});
+  vm.runInContext('paintA4CoverText(el,b,b.coverStyle,normalizeCoverDesign(),previewTitle,previewDed);drawCoverPdfText(pdf.getContext(),b)',ctx);
+  assert.deepEqual(canvas.calls,pdf.calls);
+  assert.equal(canvas.width,1240);assert.equal(canvas.height,1754);
+  assert.equal(JSON.stringify(b),before);
+  assert.ok(parseFloat(previewTitle.style.top)<parseFloat(previewDed.style.top));
+ }
+}
