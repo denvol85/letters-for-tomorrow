@@ -77,23 +77,41 @@ assert.equal(context.freeCover.children[0].style.left,'32%');assert.equal(contex
 assert.equal($('coverTitleItalic').checked,true);
 for(const key of ['vintage','romantic','botanical','minimal']){context.key=key;run('chooseCoverTemplate(key)');assert.equal(run('readCoverStyle().design.spine'),'custom');assert.equal(run('coverDraft'),'data:image/jpeg;base64,abc')}
 
+// Outline and shadow are independent, optional and survive reopening.
+run('setCoverStyle(legacyBook)');
+assert.equal(run('readCoverStyle().effects'),undefined);
+$('coverTitleOutline').value=2;$('coverTitleOutlineColor').value='#412d26';
+$('coverDedShadow').value=3;$('coverDedShadowColor').value='#172238';
+context.effectStyle=run('readCoverStyle()');assert.equal(context.effectStyle.effects.title.outline,2);assert.equal(context.effectStyle.effects.title.shadow,0);
+assert.equal(context.effectStyle.effects.dedication.shadow,3);assert.equal(context.effectStyle.effects.dedication.outline,0);
+context.effectBook={...context.legacyBook,coverStyle:context.effectStyle};context.effectCover=makeElement('button');
+run('setCoverStyle(effectBook);paintCover(effectCover,effectBook)');
+assert.equal($('coverTitleOutlineColor').value,'#412d26');assert.equal($('coverDedShadowColor').value,'#172238');
+assert.match(context.effectCover.children[0].style.webkitTextStroke,/#412d26/);assert.match(context.effectCover.children[1].style.textShadow,/#172238/);
+assert.equal(context.effectCover.children[0].style.textShadow,undefined);assert.equal(context.effectCover.children[1].style.webkitTextStroke,undefined);
+context.invalidEffects={title:{outline:100,outlineColor:'bad',shadow:-1},dedication:null};const normalized=run('normalizeCoverEffects(invalidEffects)');
+assert.equal(normalized.title.outline,5);assert.equal(normalized.title.outlineColor,'#302722');assert.equal(normalized.title.shadow,0);
+run('setCoverStyle(legacyBook)');assert.equal(run('readCoverStyle().effects'),undefined);
+
 // A4 cover preview and exported page use the same canvas renderer, font,
 // line breaks, alignment and physical coordinates without altering saved data.
 for(const path of ['../www/index.html','../webapp/index.html']){
  const source=fs.readFileSync(new URL(path,import.meta.url),'utf8');
  assert.match(source,/#liveCover\.cover-a4-preview,#diaryArtwork\.cover-a4-preview\{aspect-ratio:1240\/1754/);
  const methods=source.slice(source.indexOf('// Cover design values are optional'),source.indexOf('async function cleanDeletedVoiceLinks(){'));
- const makeCanvas=()=>{const calls=[];return {calls,style:{},setAttribute(){},getContext(){return {clearRect(){calls.length=0},measureText(t){return {width:t.length*parseFloat(this.font.match(/([\d.]+)px/)[1])*.52}},fillText(...args){calls.push([this.font,this.textAlign,this.fillStyle,...args])}}}}};
+ const makeCanvas=()=>{const calls=[],stack=[];return {calls,style:{},setAttribute(){},getContext(){return {shadowColor:'transparent',shadowOffsetX:0,shadowOffsetY:0,shadowBlur:0,clearRect(){calls.length=0},measureText(t){return {width:t.length*parseFloat(this.font.match(/([\d.]+)px/)[1])*.52}},save(){stack.push({shadowColor:this.shadowColor,shadowOffsetX:this.shadowOffsetX,shadowOffsetY:this.shadowOffsetY,shadowBlur:this.shadowBlur,lineWidth:this.lineWidth,strokeStyle:this.strokeStyle})},restore(){Object.assign(this,stack.pop())},strokeText(...args){calls.push(['stroke',this.strokeStyle,this.lineWidth,...args])},fillText(...args){calls.push(['fill',this.font,this.textAlign,this.fillStyle,this.shadowColor,this.shadowOffsetX,this.shadowOffsetY,this.shadowBlur,...args])}}}}};
  const canvas=makeCanvas();
  const ctx=vm.createContext({document:{createElement(){return canvas}},en:false});
  vm.runInContext(methods,ctx);
  const el={id:'liveCover',style:{setProperty(){}},classList:{add(){}},append(){}};
- for(const free of [false,true])for(const size of [16,32,48])for(const name of ['Lettere ad Isabel','Un titolo più lungo che si dispone su più righe']){
+ for(const enabled of [false,true])for(const free of [false,true])for(const size of [16,32,48])for(const name of ['Lettere ad Isabel','Un titolo più lungo che si dispone su più righe']){
   const b={name,dedication:'La nostra vita insieme',coverStyle:{titleSize:size,dedSize:22,font:'Playfair Display',dedFont:'Georgia',typography:{free,title:{x:50,y:42},dedication:{x:50,y:58}}}};
+  if(enabled)b.coverStyle.effects={title:{outline:2,outlineColor:'#412d26',shadow:2,shadowColor:'#302722'},dedication:{outline:3,outlineColor:'#172238',shadow:0}};
   const before=JSON.stringify(b);const previewTitle={textContent:b.name,style:{}},previewDed={textContent:b.dedication,style:{}};
   const pdf=makeCanvas();Object.assign(ctx,{el,b,previewTitle,previewDed,pdf});
   vm.runInContext('paintA4CoverText(el,b,b.coverStyle,normalizeCoverDesign(),previewTitle,previewDed);drawCoverPdfText(pdf.getContext(),b)',ctx);
   assert.deepEqual(canvas.calls,pdf.calls);
+  assert.equal(canvas.calls.some(c=>c[0]==='stroke'),enabled);if(enabled){assert.ok(canvas.calls.some(c=>c[0]==='stroke'&&c[1]==='#412d26'));assert.ok(canvas.calls.some(c=>c[0]==='stroke'&&c[1]==='#172238'));assert.ok(canvas.calls.some(c=>c[0]==='fill'&&c[4]==='#302722'));}
   assert.equal(canvas.width,1240);assert.equal(canvas.height,1754);
   assert.equal(JSON.stringify(b),before);
   assert.ok(parseFloat(previewTitle.style.top)<parseFloat(previewDed.style.top));
