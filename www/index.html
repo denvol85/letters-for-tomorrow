@@ -1817,7 +1817,7 @@ $('readerDialog').addEventListener('close',()=>{readerItems=[];readerTouch=null;
 </script><script>window.addEventListener('resize',scheduleShelfFit);
 if(typeof ResizeObserver==='function'){const shelfObserver=new ResizeObserver(scheduleShelfFit);shelfObserver.observe(document.getElementById('covers'));}
 if(document.fonts?.ready){document.fonts.ready.then(scheduleShelfFit);document.fonts.addEventListener?.('loadingdone',scheduleShelfFit);}
-scheduleShelfFit();</script><script>window.LFTTrash.init();syncLabel();if(driveAutomatic&&driveConnected)queueDrive();</script><script>/* Original transparent sticker artwork. Images use the existing letter image layer. */
+scheduleShelfFit();</script><script>/* Original transparent sticker artwork. Images use the existing letter image layer. */
 (()=>{
 'use strict';
 const t=(it,eng)=>en?eng:it;
@@ -1884,4 +1884,4 @@ $('stickerTool').onclick=()=>{if(waitForPhotoImport()||dialog.open)return;status
 q('.sticker-close').onclick=()=>dialog.close();category.onchange=date.onchange=()=>{status.textContent='';render()};
 file.onchange=async()=>{const f=file.files?.[0];file.value='';if(!f)return;const owner=photos,target=page,token=pageLoad;status.textContent=t('Caricamento…','Loading…');try{if(f.size>8000000)throw Error('size');const url=URL.createObjectURL(f);try{const bytes=new Uint8Array(await f.slice(0,8).arrayBuffer());if(![137,80,78,71,13,10,26,10].every((v,i)=>bytes[i]===v))throw Error('format');const im=await new Promise((ok,no)=>{const a=new Image();a.onload=()=>ok(a);a.onerror=no;a.src=url});if(!im.width||!im.height||im.width*im.height>24000000)throw Error('dimensions');const cv=document.createElement('canvas'),scale=Math.min(1,768/Math.max(im.width,im.height));cv.width=Math.max(1,Math.round(im.width*scale));cv.height=Math.max(1,Math.round(im.height*scale));cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);if(dialog.open&&photos===owner&&page===target&&pageLoad===token&&insertSticker(cv.toDataURL('image/png')))dialog.close()}finally{URL.revokeObjectURL(url)}}catch{if(dialog.open)status.textContent=t('Scegli un PNG valido, fino a 8 MB.','Choose a valid PNG, up to 8 MB.')}};
 })();
-</script></html>
+</script><script>window.LFTTrash.init();syncLabel();if(driveAutomatic&&driveConnected)queueDrive();</script></html>
