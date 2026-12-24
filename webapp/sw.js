@@ -1,5 +1,5 @@
 // Web-specific offline app shell. Journal data remains in IndexedDB.
-const CACHE='lft-web-beta-28';
+const CACHE='lft-web-beta-29';
 const ASSETS=["./","./index.html","./privacy.html","./terms.html","./manifest.webmanifest","./icon.svg","./listen.html","./listen.js","./voice-transcribe-worker.js","./trash-guide.js?v=15","./qr-generator.js?v=1","./voice-qr.js?v=4","./voice-lock.js?v=3","./voice-memories.js?v=33","./dictation.js?v=5","./diary-zip.js?v=4","./voice-protected-export.js?v=5","./voice-auto-qr.js?v=8","./drive-recovery.js?v=5","./qr-recovery.js?v=2","./letter-fonts.css?v=1"];
 const staticURLs=new Set(ASSETS.map(p=>new URL(p,self.registration.scope).href));
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
